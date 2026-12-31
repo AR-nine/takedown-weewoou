@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 95fe576). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 30d63cb). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Build on Windows
 
@@ -60,3 +60,22 @@ FPS uses the difference in presented frames divided by elapsed time between the 
 Run 467 presented 1,384 frames and accepted 30,810,952 NV2A commands. It recorded zero NV2A or push-buffer rejections, dropped frames, render errors, memory faults or AX underruns. One SSL starvation remained. Both runs logged a failed 2 MiB guest VM reservation and continued into the race. Cemu also logged a host audio device enumeration error during startup. The test checks counters, not audible output.
 
 The separate Cemu runtime regression on core 95fe576 passed all 9,712 checks across 11 suites. These checks are independent of the 512 live HLE comparisons.
+
+### Espresso-oriented specialization and GX2 arena
+
+The selected build uses -O3 with floating-point contraction disabled for game_hle_hooks.c. On runtime 30d63cb with the final packing adjustment, the HAL validates exported lanes while packing and grows overflow runs within the MEM2 budget. The producer still flushes each used run and the presenter invalidates it before consumption.
+
+Replay passed 152/152 additional checks and 512/512 original checks. The Cemu contract regression passed 9,728/9,728 checks including 551 adapter checks. Timed fixtures disabled replay and used scripted input with a 512 MiB MEM2 reservation. Both controller builds were checked for the absence of replay, pressure and auto-input markers.
+
+| Cemu window | Two hooks (467) | Selected (473) | Compact experiment (476) | Selected guest ms | Selected submit ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| englis30.xmv | 8.11 | 3.88 | 5.99 | 264.14 | 0.06 |
+| cri_rw30.xmv | 39.43 | 52.82 | 35.69 | 15.50 | 0.06 |
+| _FEMain.xmv | 2.52 | 4.22 | 2.28 | 230.28 | 0.45 |
+| CAR1.bgv | 8.89 | 10.12 | 11.93 | 43.52 | 13.07 |
+| TrD_ENG.xmv | 8.83 | 14.31 | 6.85 | 67.81 | 0.20 |
+| Race after crash1.rws | 7.40 | 7.36 | 5.57 | 63.05 | 14.66 |
+
+The three run columns are presented FPS using the same file windows described above. The compact experiment changed both kernel optimization and clipping instruction order. The selected configuration was faster in the menu and race than the compact experiment. Compared with the two-hook baseline, the first movie regressed and the race was essentially flat. Vertex submission increased from 14.37 to 14.66 ms in the race. No Espresso speedup has been established. Short windows include transitions and can vary between runs.
+
+Run 473 presented 1,578 frames, including 105 over 14.268 seconds in the race window. It accepted 31,119,356 NV2A commands with zero NV2A or push-buffer rejections, dropped frames, render errors, SSL starvations or AX underruns. As before, a 2 MiB virtual reservation failed once and the game continued.
