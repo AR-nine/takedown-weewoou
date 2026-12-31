@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 57fc4bf). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 738343f). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Build on Windows
 
@@ -78,6 +78,35 @@ mode checks complete samples, both native streams and a one-level bound.
 Keep those frames and generated sources out of Git.
 The `video_pace` counter measures calls at the conversion boundary.
 Use `presented` from heartbeat records to estimate screen FPS.
+
+#### Espresso build and phase timings
+
+Rebuild the archive in a fresh directory after changing compiler options.
+The native FFmpeg recipe uses `-O3 -mcpu=750 -mtune=750 -ffast-math` for
+the library only. The game code retains its existing floating-point flags.
+The movie conversion hook processes a full 640x480 or 640x352 picture
+when the guest requests the full coded dimensions at the known call site.
+Cropped or noncontiguous buffers retain the original tile path.
+`xmv_output` reports the first destination addresses and fast-path choice.
+
+Cemu run 509 used the optimized archive and runtime 738343f. Run 505 used
+the previous native decoder. Guest time is weighted by profile frame count
+in heartbeat windows for each clip. Short presentation windows include
+repeated images. A 48-interval sample at the video conversion boundary
+took 1,623 ms for the introduction and 1,665 ms for the menu.
+
+| Clip | Guest ms before | Guest ms after | Decode µs | Convert µs | Upload µs | Presented FPS before / after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| englis30.xmv | 11.36 | 7.11 | 894 | 1177 | 68 | 57.50 / 59.70 |
+| _FEMain.xmv | 11.47 | 8.30 | 1723 | 904 | 159 | 59.38 / 59.30 |
+
+The three XMV timings are per profiled presentation frame. The upload
+counter covers matching texture cache misses, including flush and cache
+insertion. The paired reference run 508 and candidate 509 reproduced
+the previous 453 one-level YUV differences. Four of eight comparisons
+were byte-exact and all eight passed the one-level check. This comparison
+precedes RGB conversion. Console speed and the rear-view camera still
+require a hardware run.
 
 #### Cemu measurements
 

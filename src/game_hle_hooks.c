@@ -9,6 +9,9 @@
 #ifdef TD_NATIVE_WMV
 #include "xr_telemetry.h"
 #include "wmv_native.h"
+#include <coreinit/time.h>
+#include "xr_profile.h"
+#include "xr_yuv420.h"
 #endif
 #define RECOMP_GENERATED_CODE
 #define XR_RECOMP_CACHED_CONTEXT 1
@@ -338,7 +341,10 @@ static bool td_movie(CPUContext *_xr_cpu,uint32_t state){
         planes[i]=xr_ram_span(mem,addr,n);
         if(!planes[i])return false;
     }
-    if(!td_decode_picture(state,w,h,config,data,bytes,planes))return false;
+    OSTime start=OSGetSystemTime();
+    bool decoded=td_decode_picture(state,w,h,config,data,bytes,planes);
+    xr_profile_video_decode(OSGetSystemTime()-start);
+    if(!decoded)return false;
     MEM_WRITE32(state+0x114,(data[3]&0x80)&&!MEM_READ32(state+0x114));
     return true;
 }
@@ -403,13 +409,54 @@ void td_002CF71D(CPUContext *_xr_cpu) {
 #endif
 }
 
+#ifdef TD_NATIVE_WMV
+/* Only the full, uncropped movie call in the verified scheduler. It
+ * immediately returns after this call. Other sites keep the tile ABI. */
+static bool td_full_movie(CPUContext *_xr_cpu,uint32_t dst){
+    uint32_t sp=g_esp;
+    if(MEM_READ32(sp)!=0x002cdd3f)return false;
+    unsigned cols=MEM_READ32(sp+4),rows=MEM_READ32(sp+8);
+    if(cols!=40||(rows!=22&&rows!=30))return false;
+    unsigned w=cols*16,h=rows*16,dp=MEM_READ32(sp+36);
+    if(MEM_READ32(sp+24)!=w||MEM_READ32(sp+28)!=h||dp<w*4||dp>8192)return false;
+    XrMemory *mem=_xr_cpu->thread->memory;
+    unsigned bytes=dp*(h-1)+w*4;
+    if(!xr_memory_access(mem,dst,bytes,XR_ACCESS_WRITE))return false;
+    uint8_t *out=xr_ram_span(mem,dst,bytes);
+    if(!out)return false;
+    const uint8_t *planes[3];
+    for(unsigned i=0;i<3;i++){
+        uint32_t addr=MEM_READ32(sp+12+i*4);
+        unsigned size=(w*h)>>(i?2:0);
+        if(!xr_memory_access(mem,addr,size,XR_ACCESS_READ))return false;
+        planes[i]=xr_ram_span(mem,addr,size);
+        if(!planes[i]||overlaps(out,bytes,planes[i],size))return false;
+    }
+    xr_yuv420_argb(planes[0],planes[1],planes[2],w,h,w,w/2,out,dp);
+    g_eax=16*dp-w*4;
+    g_esp=sp+40;
+    return true;
+}
+static void td_video_convert(CPUContext *_xr_cpu){
+    uint32_t dst=MEM_READ32(g_esp+32);
+    OSTime start=OSGetSystemTime();
+    bool full=td_full_movie(_xr_cpu,dst);
+    if(!full)td_002CDA91(_xr_cpu);
+    xr_profile_video_convert(dst,OSGetSystemTime()-start);
+    static unsigned reports;
+    if(reports++<3)xr_telemetry_note("telemetry=xmv_output dst=%08x full=%u",dst,full);
+}
+#define TD_RUN_VIDEO(id) do { if(0x##id==0x002CDA91u)td_video_convert(_xr_cpu);else td_##id(_xr_cpu); } while(0)
+#else
+#define TD_RUN_VIDEO(id) td_##id(_xr_cpu)
+#endif
 #ifdef TD_VIDEO_CHECK
 #include "video_check.h"
 #define TD_VIDEO(id) void sub_##id(void) { XR_RECOMP_CONTEXT(); \
     if(0x##id==0x002CDA91u)td_frame_check(_xr_cpu); \
-    if(td_reference())td_original_##id();else td_##id(_xr_cpu); }
+    if(td_reference())td_original_##id();else TD_RUN_VIDEO(id); }
 #else
-#define TD_VIDEO(id) void sub_##id(void) { XR_RECOMP_CONTEXT(); td_##id(_xr_cpu); }
+#define TD_VIDEO(id) void sub_##id(void) { XR_RECOMP_CONTEXT(); TD_RUN_VIDEO(id); }
 #endif
 #include "td_video.inc"
 #undef TD_VIDEO

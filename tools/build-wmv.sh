@@ -242,7 +242,7 @@ static const FFBitStreamFilter * const bitstream_filters[] = { NULL };
 EOF
 cat > Makefile <<'EOF'
 CC=powerpc-eabi-gcc
-CFLAGS=-mcpu=750 -meabi -mhard-float -I. -DHAVE_AV_CONFIG_H -std=gnu11 -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing -fwrapv
+CFLAGS=-mcpu=750 -mtune=750 -ffast-math -meabi -mhard-float -I. -DHAVE_AV_CONFIG_H -std=gnu11 -O3 -ffunction-sections -fdata-sections -fno-strict-aliasing -fwrapv
 SRC=$(filter-out libavcodec/%_list.c libavcodec/%_template.c libavutil/%_template.c libavcodec/mpeg4video_parser.c libavcodec/h263_parser.c libavcodec/mpeg12.c libavcodec/fdctdsp.c ,$(wildcard libavcodec/*.c libavutil/*.c))
 OBJ=$(SRC:.c=.o)
 all: libwmv.a
