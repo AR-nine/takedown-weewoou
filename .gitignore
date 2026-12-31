@@ -13,3 +13,4 @@
 !/.gitattributes
 !/tools/specialize.py
 !/src/td_contract.h
+!/tools/check_audio.py

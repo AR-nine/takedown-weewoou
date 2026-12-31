@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 30d63cb). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 849953f). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Build on Windows
 
@@ -30,26 +30,49 @@ The default build enables PowerPC C replacements and privately generated native 
 | `00307617` | Refills the bit reservoir in one update and consumes the requested bit count | Short packets requiring guest callbacks, unsafe memory or aliasing |
 | `002CD892` | Converts a planar 16×16 4:2:0 tile, sharing chroma products across each 2×2 group and preserving Q15 rounding and final SIMD state | Unsupported coefficients, pitches, mappings or overlapping buffers |
 
-### Race start compatibility profile
+### Audio kernels on PowerPC
 
-The controller and LAN builds keep 15 hooks. The six additional race audio
-routines in chunk 0089 use their original generated definitions for direct
-and indirect calls. This isolates the audio specializations without
-changing GX2 arena growth. The 19-kernel results below describe an earlier
-configuration.
+The controller and LAN builds register 21 hooks. The six reinstated audio
+routines are specialized from verified bodies in chunk 0089. They execute
+during startup as well as gameplay. Their operations include table walks,
+bitstream processing, floating-point transforms and 16-bit output. The
+profile addresses alone do not identify a RenderWare geometry workload.
 
-Both the previous build and this profile completed 548 scripted race frames
-after the grid marker in Cemu with 512 MiB reserved. The new run reached
-particle draws at race frame 460. Loopback UDP recorded 295 consecutive
-one-second pulses through presented frame 1960, with no send errors.
-There was initial packet reordering. Eight SSL starvations and zero AX
-underruns were recorded. The 11 runtime suites passed 9,732 checks.
-These fixtures use scripted input only in the test executable.
+The generator keeps guest registers in C locals and reuses checked guest
+RAM pointers for recurring ESI, EDI, EDX and ESP accesses. A change of
+4 KiB page refreshes the pointer. Calls and REP helpers invalidate these
+mappings. Unaligned or unmapped accesses use the runtime helpers. Floating
+point contraction stays off. Only the generator and helpers are tracked.
 
-The Wii U freeze at GO has not been reproduced in Cemu. The profile is
-a diagnostic workaround, not a confirmed hardware fix. Use runtime
-ef85d2e or newer and restart the PC receiver before another console test.
-Check the SD log as well if UDP stops.
+| Address | Sampled calls matched | Final replay bytes consumed |
+| --- | ---: | ---: |
+| 0030B61B | 8/8 | 134758 |
+| 0030B817 | 8/8 | 30372 |
+| 003098B5 | 8/8 | 2478 |
+| 0030780D | 8/8 | 16292 |
+| 0030C891 | 8/8 | 966 |
+| 003065CA | 8/8 | 39778 |
+
+These are Cemu 2.6 startup samples from a separate TD_CHECK executable
+without scripted input. Replay compares recorded writes, callback boundaries
+and final CPU state on the same reads. It does not prove equivalence for
+all inputs. Run `python tools/check_audio.py path/to/single-run.log` on
+one complete local diagnostic log. The runtime regression passed 9,958
+checks in 11 suites. Neither package includes the input fixture, the replay
+code or the memory pressure test.
+
+In a separate 387-second Cemu run with no controller input, the ordinary
+package presented 813 frames and accepted 246,304 NV2A methods with zero
+rejections, dropped frames, render errors, SSL starvations or AX underruns.
+The last movie opened was Titles30.xmv. This did not exercise crash1.rws,
+collisions or sustained race performance. A controller run is still needed.
+
+### Earlier race start isolation
+
+The earlier 15-hook diagnostic profile used the original generated audio
+definitions. That profile and its predecessor each recorded 548 scripted
+race frames. Those results predate the stream mappings above. Runtime
+08afbb2 subsequently changed interrupt delivery and atomic waits.
 
 ### Specialized audio and video loops
 
