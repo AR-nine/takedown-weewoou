@@ -18,3 +18,6 @@
 !/src/video_check.h
 !/src/video_vlc.h
 !/tools/check_video.py
+!/src/wmv_native.c
+!/src/wmv_native.h
+!/tools/build-wmv.sh

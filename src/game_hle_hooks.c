@@ -6,6 +6,10 @@
 #include <coreinit/time.h>
 #include "xr_telemetry.h"
 #endif
+#ifdef TD_NATIVE_WMV
+#include "xr_telemetry.h"
+#include "wmv_native.h"
+#endif
 #define RECOMP_GENERATED_CODE
 #define XR_RECOMP_CACHED_CONTEXT 1
 #include "recomp_types.h"
@@ -311,9 +315,47 @@ TD_VEC(SUB,-)
 
 void td_002D0798(CPUContext *_xr_cpu) { TD_NEXT_BIT(); }
 
+#ifdef TD_NATIVE_WMV
+static bool td_movie(CPUContext *_xr_cpu,uint32_t state){
+    XrMemory *mem=_xr_cpu->thread->memory;
+    if(!xr_memory_access(mem,state,0x118,XR_ACCESS_READ))return false;
+    unsigned cols=MEM_READ32(state+0xdc), rows=MEM_READ32(state+0xe0);
+    if(!cols||cols>64||!rows||rows>48)return false;
+    unsigned w=cols*16,h=rows*16;
+    uint32_t src=MEM_READ32(state+8);
+    if(src<4||!xr_memory_access(mem,src-4,4,XR_ACCESS_READ))return false;
+    unsigned bytes=4*((MEM_READ32(src-4)&0x1ffff)+1);
+    if(!xr_memory_access(mem,src,bytes,XR_ACCESS_READ))return false;
+    const uint8_t *data=xr_ram_span(mem,src,bytes);
+    if(!data)return false;
+    unsigned config=(MEM_READ32(state+0xa8)&7u)<<7;
+    for(unsigned i=0;i<6;i++)config|=(MEM_READ8(state+0xa0+i)&1u)<<(15-i);
+    uint8_t *planes[3];
+    for(unsigned i=0;i<3;i++){
+        uint32_t addr=MEM_READ32(state+0xfc+4*i);
+        unsigned n=(w*h)>>(i?2:0);
+        if(!xr_memory_access(mem,addr,n,XR_ACCESS_WRITE))return false;
+        planes[i]=xr_ram_span(mem,addr,n);
+        if(!planes[i])return false;
+    }
+    if(!td_decode_picture(state,w,h,config,data,bytes,planes))return false;
+    MEM_WRITE32(state+0x114,(data[3]&0x80)&&!MEM_READ32(state+0x114));
+    return true;
+}
+
+#endif
+
 // Preserve the guest stack and saved registers at codec boundaries.
 // The first picture bit selects inter prediction or one of two intra paths.
 void td_002CF71D(CPUContext *_xr_cpu) {
+#ifdef TD_NATIVE_WMV
+    // Never switch to another prediction history in the middle of a GOP.
+    if(!td_movie(_xr_cpu,MEM_READ32(g_esp+4))){
+        static unsigned failures;
+        if(failures++<8)xr_telemetry_note("telemetry=wmv2_bad_picture");
+    }
+    g_esp+=8;
+#else
     PUSH32(g_esp,g_esi);
     uint32_t stream=MEM_READ32(g_esp+8);
     g_esi=stream;
@@ -358,6 +400,7 @@ void td_002CF71D(CPUContext *_xr_cpu) {
     POP32(g_esp,g_edi);
     POP32(g_esp,g_esi);
     g_esp+=8;
+#endif
 }
 
 #ifdef TD_VIDEO_CHECK

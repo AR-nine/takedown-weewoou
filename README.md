@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 8b8e2f5). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 57fc4bf). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Build on Windows
 
@@ -32,20 +32,37 @@ The default build enables PowerPC C replacements and privately generated native 
 
 ### XMV playback on PowerPC
 
-The packet handler at `002CCB1C` invokes picture dispatch at `002CF71D`
-before the presentation path reaches `002CDC6D` and `002CDA91`.
-The picture bit selects inter prediction or one of the intra branches.
-The port implements that dispatch, bit refill, variable-length code lookup
-and the standard Q15 YUV420 conversion directly in C. Nonstandard conversion
-coefficients retain the float path.
+The native build uses the portable C WMV2 decoder from
+[FFmpeg n6.1.2](https://github.com/FFmpeg/FFmpeg/tree/n6.1.2)
+(LGPL 2.1 or later). No host decoder, process or network service is needed
+during playback. To build the private static library, run the following in
+devkitPro MSYS2 from the parent of the port, before running build.ps1.
+Use a clean FFmpeg source checkout and a new output directory.
 
-The other video kernels, including coefficient reconstruction, inverse
-transforms and motion compensation, are specialized from the user's local
-translation. The generator checks a fingerprint of the 51 entries, emits
-four private C files, and passes the current CPU context directly between
-codec functions. OS, indirect and external calls keep their runtime ABI.
-This still requires the original translation and its tables. The port
-does not provide a standalone WMV2 codec.
+~~~sh
+export DEVKITPPC=/opt/devkitpro/devkitPPC
+mkdir -p build-td-port
+bash takedown-weewoou/tools/build-wmv.sh /path/to/FFmpeg-n6.1.2 build-td-port/ff6
+~~~
+
+With HLE enabled, CMake picks up `ff6/libwmv.a` in the build directory.
+For a different location set `TD_FFMPEG_DIR` to the directory containing
+the archive and headers. Without the library the build uses the previous
+local specialization of 51 translated functions. The static recipe uses
+private decoder symbols and is specific to this version. Preserve the
+FFmpeg license, corresponding sources and relinking materials if
+redistributing a statically linked work. Keep game assets private.
+
+The packet scheduler at `002CCB1C` still handles guest I/O, audio and timing.
+At `002CF71D` the port validates the XMV picture length and output planes,
+converts little-endian packet words and supplies the WMV2 flags and slice
+count. The native decoder handles picture headers, VLC, inverse quantization,
+inverse transforms and motion compensation. It retains a reference for
+all-skipped P pictures. It writes planar YUV420 to the guest presentation
+buffers. The original scheduler swaps those buffers and the existing
+conversion path handles RGB. The native build never switches to the
+translated picture decoder mid-stream. This path supports one active movie.
+Check for `wmv2_open`, `wmv2_error` and `wmv2_bad_picture` in the log.
 
 For differential testing, define `TD_VIDEO_CHECK` only on a private
 test target. Use a private Cemu SD directory. Create an empty
@@ -55,11 +72,35 @@ creates eight private `td-yuv-*.tmp` reference frames. The second compares
 every Y, U and V byte before RGB conversion. Each resolution skips flat
 lead-in frames. Both runs share the RGB conversion path. Verify with
 `python tools/check_video.py reference.log candidate.log` and remove
-the temporary frames. Keep those frames and generated sources out of Git.
+the temporary frames, including the two private `td-preview-*.yuv` captures.
+The default verifier requires exact equality. The separate `--max-delta 1`
+mode checks complete samples, both native streams and a one-level bound.
+Keep those frames and generated sources out of Git.
 The `video_pace` counter measures calls at the conversion boundary.
 Use `presented` from heartbeat records to estimate screen FPS.
 
 #### Cemu measurements
+
+Runs 502 (translated reference) and 505 (native WMV2) used a private
+Cemu fixture. The first 48 conversion intervals after warmup took
+3,033 and 1,734 ms in the introduction, 5,798 and 1,634 ms in the menu.
+The native run also captured a planar preview at the end of each interval.
+Heartbeat FPS includes repeated images and uses the first and last
+presented counters while the last opened file matched the clip.
+
+| Clip | Conversion calls/s before | After | Presented FPS before | After |
+| --- | ---: | ---: | ---: | ---: |
+| englis30.xmv | 15.83 | 27.68 | 11.80 | 57.50 |
+| _FEMain.xmv | 8.28 | 29.38 | 7.48 | 59.38 |
+
+All eight frames contained nonuniform luma. Four matched exactly.
+The strict comparison failed on the other four. Across 3,194,880 bytes,
+453 differed by one level and none differed by more. Both later previews
+showed coherent images (intro logo and menu traffic). No WMV2 error or
+bad-picture event occurred. These figures do not measure physical Wii U
+performance. Rear-view camera operation still needs a console retest.
+
+#### Earlier translated specialization
 
 In runs 496 and 497 the reference used translated video routines and
 the candidate enabled the 51 replacements. Both used the same tile
