@@ -30,62 +30,42 @@ The default build enables PowerPC C replacements and privately generated native 
 | `00307617` | Refills the bit reservoir in one update and consumes the requested bit count | Short packets requiring guest callbacks, unsafe memory or aliasing |
 | `002CD892` | Converts a planar 16×16 4:2:0 tile, sharing chroma products across each 2×2 group and preserving Q15 rounding and final SIMD state | Unsupported coefficients, pitches, mappings or overlapping buffers |
 
-### Audio kernels on PowerPC
+### Race profile and active kernels
 
-The controller and LAN builds register 21 hooks. The six reinstated audio
-routines are specialized from verified bodies in chunk 0089. They execute
-during startup as well as gameplay. Their operations include table walks,
-bitstream processing, floating-point transforms and 16-bit output. The
-profile addresses alone do not identify a RenderWare geometry workload.
+The default and LAN builds register five hooks. Alongside the two above,
+the port specializes audio routines `0030B61B` and `0030B817` and the
+race workload `000367C0`. All other addresses use translated code.
+The previously intercepted leaf routines `003098B5` and `0030C891`
+accounted for over 2.35 million calls combined in the sampled intervals.
 
-The generator keeps guest registers in C locals and reuses checked guest
-RAM pointers for recurring ESI, EDI, EDX and ESP accesses. A change of
-4 KiB page refreshes the pointer. Calls and REP helpers invalidate these
-mappings. Unaligned or unmapped accesses use the runtime helpers. Floating
-point contraction stays off. Only the generator and helpers are tracked.
+The diagnostic Cemu run reached 625 race frames. Starting 300 frames
+after the grid marker, 71 reports included a race Top-10. Among the
+larger candidates, `000367C0` accounted for 2,086,741 microseconds
+of self time over 1,128 calls in the 39 reports listing it. These are
+profiled samples, not a speedup measurement or an Espresso benchmark.
 
-| Address | Sampled calls matched | Final replay bytes consumed |
-| --- | ---: | ---: |
-| 0030B61B | 8/8 | 134758 |
-| 0030B817 | 8/8 | 30372 |
-| 003098B5 | 8/8 | 2478 |
-| 0030780D | 8/8 | 16292 |
-| 0030C891 | 8/8 | 966 |
-| 003065CA | 8/8 | 39778 |
+The build specializes fingerprinted copies in chunks 0002, 0086 and 0089
+outside the repository. The race loop keeps registers local between
+callbacks and unrolls packed float operations into four PowerPC lanes
+with contraction disabled. Checked guest page pointers expire across
+calls. Unaligned and unmapped accesses retain the runtime fallback.
 
-These are Cemu 2.6 startup samples from a separate TD_CHECK executable
-without scripted input. Replay compares recorded writes, callback boundaries
-and final CPU state on the same reads. It does not prove equivalence for
-all inputs. Run `python tools/check_audio.py path/to/single-run.log` on
-one complete local diagnostic log. The runtime regression passed 9,958
-checks in 11 suites. Neither package includes the input fixture, the replay
-code or the memory pressure test.
-
-In a separate 387-second Cemu run with no controller input, the ordinary
-package presented 813 frames and accepted 246,304 NV2A methods with zero
-rejections, dropped frames, render errors, SSL starvations or AX underruns.
-The last movie opened was Titles30.xmv. This did not exercise crash1.rws,
-collisions or sustained race performance. A controller run is still needed.
-
-### Earlier race start isolation
-
-The earlier 15-hook diagnostic profile used the original generated audio
-definitions. That profile and its predecessor each recorded 548 scripted
-race frames. Those results predate the stream mappings above. Runtime
-08afbb2 subsequently changed interrupt delivery and atomic waits.
-
-### Specialized audio and video loops
-
-The build runs tools/specialize.py before CMake. The script verifies every selected body and emits private C includes under the build directory. The two original replacements and the new one-bit reader are handwritten. Other kernels retain the translated arithmetic and control flow, with live general and SIMD registers localized across loops, checked stack-page access and explicit state synchronization at calls and REP helpers. This approach keeps game-specific instruction streams out of Git. Use a fresh output directory for each input revision.
-
-- Audio and bitstream routines cover 0030B61B, 0030B817, 003098B5, 0030780D, 0030C891 and 003065CA.
-- Video routines cover the tile driver 002CDA91, macroblock paths 002CE90E and 002CDD43, coefficient and bit readers 002CE734, 002D0798, 002D087C and 002D07E5, and transform or reconstruction loops 002CF788, 002CFBF5, 002D0ED7, 002D1158, 002D18B4 and 002D1F21.
-
-In TD_CHECK builds the new kernels additionally record input reads, output writes, callback boundaries and register state. The translated arithmetic replays those inputs without sending writes or callbacks to the game a second time. A kernel_check result of 0 indicates a match, 1 an event mismatch, 2 a byte mismatch, 3 a final state mismatch and 4 an inconclusive trace that exceeded the recording buffer. On Cemu the 19 additional kernels each passed eight sampled calls (152 replay checks). The two original hooks also passed 256 calls each. The test samples non-nested executions. Shared runtime helpers are outside this comparison.
+In a private TD_CHECK build, run
+`python tools/check_audio.py path/to/single-run.log` to verify the three
+generated kernels. The test records reads, compares writes and callback
+state, and checks the final registers byte for byte. An incomplete trace
+or mismatch fails the check. Only non-nested calls are sampled.
 
 ### Cemu verification
 
-In a separate test build, defining `TD_CHECK` on the hooks replays the first 256 eligible calls per address through the translated routines. Each comparison covers the relevant general registers, published frame, MMX and XMM state, stack saves and written bytes. Check the log for `telemetry=hle_check` at samples 1 and 256 for both addresses and for any `equal=0` records. These are sampled checks, not an exhaustive proof. Neither package target enables test input, memory pressure or differential replay.
+Run 490 matched all eight sampled executions for each of `000367C0`,
+`0030B61B` and `0030B817`. For the race kernel the eighth comparison
+consumed all 13,129 recorded bytes. The two hand-written routines matched
+256 samples each. The input fixture and 512 MiB MEM2 reservation were
+limited to the test executable. The release and LAN packages use normal
+controller input and disable Top-10 profiling.
+
+In a separate test build, defining `TD_CHECK` on the hooks replays the first 256 eligible calls for each of the two hand-written hooks through the translated routines. Each comparison covers the relevant general registers, published frame, MMX and XMM state, stack saves and written bytes. Check the log for `telemetry=hle_check` at samples 1 and 256 for both addresses and for any `equal=0` records. These are sampled checks, not an exhaustive proof. Neither package target enables test input, memory pressure or differential replay.
 
 ### Previous two-hook Cemu measurements, 2026-12-31
 

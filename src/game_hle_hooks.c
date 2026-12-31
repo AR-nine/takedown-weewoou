@@ -313,6 +313,19 @@ static inline TdPage td_stream_page(CPUContext *cpu,TdPage *slot,uint32_t va) {
     } \
     g_esp+=4; \
 } while (0)
+// 000367C0 uses packed float arithmetic. Keep each guest rounding point
+// (-ffp-contract=off) and inline the four scalar Espresso lanes.
+#define TD_VEC(name,op) \
+static inline __attribute__((always_inline)) RecompXmm td_vec_##name(RecompXmm a,RecompXmm b) { \
+    RecompXmm out; \
+    _Pragma("GCC unroll 4") \
+    for (unsigned i=0;i<4;i++) out.f[i]=a.f[i] op b.f[i]; \
+    return out; \
+}
+TD_VEC(MUL,*)
+TD_VEC(ADD,+)
+TD_VEC(SUB,-)
+#undef TD_VEC
 #include "td_kernels.inc"
 #ifdef TD_CHECK
 #include "td_contract.h"

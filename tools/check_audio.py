@@ -1,18 +1,18 @@
-"""Validate the six audio differential replays in one local TD_CHECK log."""
+"""Validate the audio and race differential replays in one local TD_CHECK log."""
 import argparse
 from pathlib import Path
 
-AUDIO = {"0030B61B", "0030B817", "003098B5", "0030780D", "0030C891", "003065CA"}
+KERNELS = {"0030B61B", "0030B817", "000367C0"}
 
 
 def verify(lines):
-    samples = {va: [] for va in AUDIO}
+    samples = {va: [] for va in KERNELS}
     for line in lines:
         if not line.startswith("telemetry=kernel_check "):
             continue
         fields = dict(pair.split("=", 1) for pair in line.split() if "=" in pair)
         va = fields["va"].upper()
-        if va not in AUDIO:
+        if va not in KERNELS:
             continue
         if (fields["result"] != "0" or int(fields["bytes"]) <= 0
                 or fields["pos"] != fields["bytes"]):
@@ -30,4 +30,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with args.log.open(encoding="utf-8", errors="replace") as stream:
         verify(stream)
-    print("Six audio hooks passed eight sampled calls each.")
+    print("Three specialized hooks passed eight sampled calls each.")
