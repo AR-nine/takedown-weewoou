@@ -239,3 +239,37 @@ The Cemu fixture checks the final RGB buffer against the serial converter. Runs 
 ### GX2 submission check
 
 With the tiled Espresso adapter, Cemu test 516 reached crash1.rws and presented 21 frames after the race marker. Median vtx_submit_us across the first five progress intervals after ident0.awd was 17,178 µs versus 17,748 µs in historical run 492. These short emulator samples do not establish a console speedup. The fixture recorded 3,836 planar draws, 49,094,610 accepted NV2A commands, zero rejections, dropped frames or render errors. Only the fixture uses scripted input. Both release packages disable Top-10 and use normal controller input.
+
+### Eight Cemu runs with core 1ad2a65
+
+The WMV2 input packet reuses exclusive FFmpeg storage and restores the
+required zero padding on every picture. Shared buffers stay with the
+decoder. The output conversion still uses two workers. The private fixture
+timed 48 conversion intervals after warmup, in milliseconds. These are
+playback intervals including pacing, not decoder CPU times.
+
+| Run | Configuration | Intro | Menu |
+| --- | --- | ---: | ---: |
+| 531 | Previous native build | 1765 | 1735 |
+| 532 | Three conversion workers, reverted | 1720 | 1633 |
+| 533 | Two workers and reusable packets | 1778 | 1720 |
+| 534 | Retired linear image reuse | 1692 | 1663 |
+| 535 | Critical section index and polling backoff | 1717 | 1673 |
+| 536 | Shared immutable BC sources | 1622 | 1700 |
+| 537 | Translated video reference | 3700 | 6107 |
+| 538 | Final native build and uncontended mutex fast path | 1703 | 1685 |
+
+Runs 537 and 538 compared four nonempty frames at each resolution.
+Four matched exactly. Across 3,194,880 YUV bytes, 453 differed by one
+level, matching the previous native decoder result. The independent
+RGB conversion check matched on all eight sampled frames.
+The final build passed 10,111 Cemu checks in 11 suites. Only the
+private fixture uses scripted input. Both distributed variants leave
+Top-10 profiling and automated input off.
+
+After the ident0.awd marker in crash1.rws, median texture time fell
+from 38.51 to 24.65 ms between runs 531 and 538. Guest time rose from
+108.87 to 112.44 ms. Presented FPS over six heartbeat samples went from
+5.16 to 4.78. The final short race had no GX2 rejects, drops or render
+errors. These short windows do not establish a gameplay speedup or
+verify the earlier hardware stall at 1,775 presentations.

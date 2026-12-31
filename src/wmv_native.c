@@ -67,16 +67,26 @@ bool td_decode_picture(uint32_t stream,unsigned w,unsigned h,unsigned config,
         if(rc<0)goto failed;
         xr_telemetry_note("telemetry=wmv2_open width=%u height=%u flags=%04x",w,h,config);
     }
-    av_packet_unref(m->packet);
-    rc=av_new_packet(m->packet,bytes);
-    if(rc<0)goto failed;
+    /* WMV2 may retain the old AVBufferRef. Recycle only an exclusive
+     * allocation and restore the bit reader's zero padding after shrinking. */
+    AVPacket *pkt=m->packet;
+    if(!bytes||(bytes&3)||bytes>0x80000u){rc=-5;goto failed;}
+    if(!pkt->buf||pkt->data!=pkt->buf->data||
+       pkt->buf->size<bytes+AV_INPUT_BUFFER_PADDING_SIZE||!av_buffer_is_writable(pkt->buf)){
+        av_packet_unref(pkt);
+        rc=av_new_packet(pkt,(bytes+4095u)&~4095u);
+        if(rc<0)goto failed;
+    }
+    pkt->size=(int)bytes;
+    memset(pkt->data+bytes,0,AV_INPUT_BUFFER_PADDING_SIZE);
     /* XMV stores the bitstream as little-endian words. The PowerPC
      * reader and writer are both big-endian. Swap each word exactly once. */
+    #pragma GCC unroll 4
     for(unsigned i=0;i<bytes;i+=4){
         uint32_t word;
         memcpy(&word,data+i,4);
         word=__builtin_bswap32(word);
-        memcpy(m->packet->data+i,&word,4);
+        memcpy(pkt->data+i,&word,4);
     }
     rc=avcodec_send_packet(m->ctx,m->packet);
     if(rc<0)goto failed;
