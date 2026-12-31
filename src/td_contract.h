@@ -89,6 +89,11 @@ static void td_boundary(TdTape *t,CPUContext *c,uint32_t addr,int mode) {
 #define MEM_WRITEF(a,v) TD_PUT(a,v,float,xr_cached_writef(_xr_cpu,write_va,output))
 #define MEM_WRITED(a,v) TD_PUT(a,v,double,xr_cached_writed(_xr_cpu,write_va,output))
 
+#undef TD_STREAM_GET
+#undef TD_STREAM_PUT
+#define TD_STREAM_GET(p,a,n) TD_GET(a,TD_TYPE_##n,td_read(_xr_cpu,td_stream_page(_xr_cpu,&(p),read_va),read_va,n))
+#define TD_STREAM_PUT(p,a,n,v) TD_PUT(a,v,TD_TYPE_##n,td_write(_xr_cpu,td_stream_page(_xr_cpu,&(p),write_va),write_va,n,output))
+
 #undef TD_FRAME_READ32
 #undef TD_FRAME_READ16
 #undef TD_FRAME_WRITE32

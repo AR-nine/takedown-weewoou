@@ -35,7 +35,7 @@ def emit(path, data):
         path.write_text(data, encoding="utf-8", newline="\n")
 
 
-def specialize(body, audit=False, reference=False):
+def specialize(body, audit=False, reference=False, audio=False):
     # Cache live register values across loops. Keep x87 state in the runtime.
     # Publish and reload at every external edge, including REP helpers.
     regs = [] if reference else sorted(set(re.findall(
@@ -51,6 +51,18 @@ def specialize(body, audit=False, reference=False):
         reload += "page=td_page(_xr_cpu,g_esp);"
         body = re.sub(r"\bMEM_(READ|WRITE)(S?)(16|32|F)\((ebp [+-] [x0-9A-F-]+)(?=[,)])",
                       r"TD_FRAME_\1\2\3(\4", body)
+    if audio and not reference:
+        # The two transform buffers, bitstream and PCM destination tend
+        # to stay on one page each. Never reuse a pointer across a call.
+        for reg in ("t_esi", "t_edi", "t_edx", "t_esp"):
+            pat = (r"\bMEM_(READ|WRITE)(S?)(16|32|F)\((" + reg +
+                   r"(?: [+-] -?(?:0x[0-9A-Fa-f]+|[0-9]+))?)(?=[,)])")
+            if len(re.findall(pat, body)) < (3 if reg == "t_esi" else 4):
+                continue
+            slot = "span_" + reg
+            init += f"TdPage {slot}={{0}};\n"
+            reload += f"{slot}=(TdPage){{0}};"
+            body = re.sub(pat, rf"TD_STREAM_\1\2\3({slot},\4", body)
     def edge(m):
         call = m[0]
         if audit:
@@ -81,10 +93,6 @@ def main(src, out):
             body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
             if hashlib.sha256(body.encode()).hexdigest() != expected:
                 raise ValueError(f"Changed sub_{va}, try -NoHle")
-            # Use the original generated definitions for race audio. Skipping
-            # registration alone leaves direct calls bound to the fast wrappers.
-            if chunk == 89 and va != "00307617":
-                continue
             unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
             if va in ("00307617", "002CD892"):
                 continue
@@ -94,10 +102,10 @@ def main(src, out):
                 checks.append("static void reference_002D0798(TdTape *tape){\n" + body + "}\n")
                 hooks.append(f"TD_KERNEL({va})\n")
                 continue
-            includes.append("static void fast_" + va + "(void){\n" + specialize(body) + "}\n")
+            includes.append("static void fast_" + va + "(void){\n" + specialize(body, audio=chunk == 89) + "}\n")
             for tag in ("record", "reference"):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
-                              specialize(body, True, tag == "reference") + "}\n")
+                              specialize(body, True, tag == "reference", audio=chunk == 89) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")
         emit(out / name, unit)
     emit(out / "td_kernels.inc", "".join(includes))
