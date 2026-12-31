@@ -225,3 +225,7 @@ Replay passed 152/152 additional checks and 512/512 original checks. The Cemu co
 The three run columns are presented FPS using the same file windows described above. The compact experiment changed both kernel optimization and clipping instruction order. The selected configuration was faster in the menu and race than the compact experiment. Compared with the two-hook baseline, the first movie regressed and the race was essentially flat. Vertex submission increased from 14.37 to 14.66 ms in the race. No Espresso speedup has been established. Short windows include transitions and can vary between runs.
 
 Run 473 presented 1,578 frames, including 105 over 14.268 seconds in the race window. It accepted 31,119,356 NV2A commands with zero NV2A or push-buffer rejections, dropped frames, render errors, SSL starvations or AX underruns. As before, a 2 MiB virtual reservation failed once and the game continued.
+
+### XMV video output
+
+The full-frame movie scheduler publishes Y, U and V directly to the GX2 adapter. This requires a core with `hal_xr_yuv420_publish`. Tile calls and rejected publications retain the CPU path. LAN telemetry reports `full=2` for planar frames. Plane staging and cache publication are included in upload timing. Cemu run 515 recorded 1,739 YUV draws, no dropped frames or render errors, and 520 frames in 17.37 seconds for the 352-line video. Console timing still needs measurement.

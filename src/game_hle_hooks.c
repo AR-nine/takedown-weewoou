@@ -412,7 +412,8 @@ void td_002CF71D(CPUContext *_xr_cpu) {
 #ifdef TD_NATIVE_WMV
 /* Only the full, uncropped movie call in the verified scheduler. It
  * immediately returns after this call. Other sites keep the tile ABI. */
-static bool td_full_movie(CPUContext *_xr_cpu,uint32_t dst){
+extern bool hal_xr_yuv420_publish(uint32_t,unsigned,unsigned,unsigned,const uint8_t *const [3]);
+static unsigned td_full_movie(CPUContext *_xr_cpu,uint32_t dst){
     uint32_t sp=g_esp;
     if(MEM_READ32(sp)!=0x002cdd3f)return false;
     unsigned cols=MEM_READ32(sp+4),rows=MEM_READ32(sp+8);
@@ -432,17 +433,18 @@ static bool td_full_movie(CPUContext *_xr_cpu,uint32_t dst){
         planes[i]=xr_ram_span(mem,addr,size);
         if(!planes[i]||overlaps(out,bytes,planes[i],size))return false;
     }
-    xr_yuv420_argb(planes[0],planes[1],planes[2],w,h,w,w/2,out,dp);
+    bool gpu=dp==4*w && (dst>>26)==0x3c && hal_xr_yuv420_publish(dst,w,h,dp,planes);
+    if(!gpu)xr_yuv420_argb(planes[0],planes[1],planes[2],w,h,w,w/2,out,dp);
     g_eax=16*dp-w*4;
     g_esp=sp+40;
-    return true;
+    return gpu?2:1;
 }
 static void td_video_convert(CPUContext *_xr_cpu){
     uint32_t dst=MEM_READ32(g_esp+32);
     OSTime start=OSGetSystemTime();
-    bool full=td_full_movie(_xr_cpu,dst);
+    unsigned full=td_full_movie(_xr_cpu,dst);
     if(!full)td_002CDA91(_xr_cpu);
-    xr_profile_video_convert(dst,OSGetSystemTime()-start);
+    xr_profile_video_convert(dst,full==2?0:OSGetSystemTime()-start);
     static unsigned reports;
     if(reports++<3)xr_telemetry_note("telemetry=xmv_output dst=%08x full=%u",dst,full);
 }
