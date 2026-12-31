@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 849953f). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 8b8e2f5). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Build on Windows
 
@@ -30,9 +30,61 @@ The default build enables PowerPC C replacements and privately generated native 
 | `00307617` | Refills the bit reservoir in one update and consumes the requested bit count | Short packets requiring guest callbacks, unsafe memory or aliasing |
 | `002CD892` | Converts a planar 16×16 4:2:0 tile, sharing chroma products across each 2×2 group and preserving Q15 rounding and final SIMD state | Unsupported coefficients, pitches, mappings or overlapping buffers |
 
+### XMV playback on PowerPC
+
+The packet handler at `002CCB1C` invokes picture dispatch at `002CF71D`
+before the presentation path reaches `002CDC6D` and `002CDA91`.
+The picture bit selects inter prediction or one of the intra branches.
+The port implements that dispatch, bit refill, variable-length code lookup
+and the standard Q15 YUV420 conversion directly in C. Nonstandard conversion
+coefficients retain the float path.
+
+The other video kernels, including coefficient reconstruction, inverse
+transforms and motion compensation, are specialized from the user's local
+translation. The generator checks a fingerprint of the 51 entries, emits
+four private C files, and passes the current CPU context directly between
+codec functions. OS, indirect and external calls keep their runtime ABI.
+This still requires the original translation and its tables. The port
+does not provide a standalone WMV2 codec.
+
+For differential testing, define `TD_VIDEO_CHECK` only on a private
+test target. Use a private Cemu SD directory. Create an empty
+`td-reference.flag` in the SD root, run through the introduction and
+menu, then remove the flag and run the same build again. The first run
+creates eight private `td-yuv-*.tmp` reference frames. The second compares
+every Y, U and V byte before RGB conversion. Each resolution skips flat
+lead-in frames. Both runs share the RGB conversion path. Verify with
+`python tools/check_video.py reference.log candidate.log` and remove
+the temporary frames. Keep those frames and generated sources out of Git.
+The `video_pace` counter measures calls at the conversion boundary.
+Use `presented` from heartbeat records to estimate screen FPS.
+
+#### Cemu measurements
+
+In runs 496 and 497 the reference used translated video routines and
+the candidate enabled the 51 replacements. Both used the same tile
+conversion, input fixture and 512 MiB reservation. Four non-flat frames
+per resolution matched across all 3,194,880 YUV bytes. The comparison
+covers the sampled decoder output before RGB conversion only.
+
+| Video | Presentation FPS, reference | Presentation FPS, candidate | Conversion calls/s, reference | Conversion calls/s, candidate |
+| --- | ---: | ---: | ---: | ---: |
+| englis30.xmv | 15.13 | 6.66 | 17.91 | 15.40 |
+| _FEMain.xmv | 7.24 | 9.23 | 8.73 | 10.20 |
+
+Presentation uses the first and last heartbeat naming each movie. The
+short intro is sensitive to transition timing. Conversion rates cover
+64 intro frames and 128 menu frames after sampling. The menu improved,
+while the intro regressed in this pair. These figures cannot predict
+console performance. A short repeat (498 and 499) reversed the intro
+result, with 13.54 versus 19.14 presentation FPS and 15.62 versus 18.92
+conversion calls/s. A consistent intro speedup is unconfirmed.
+
+The runtime passed 10,035 Cemu checks in 11 suites.
+
 ### Race profile and active kernels
 
-The default and LAN builds register five hooks. Alongside the two above,
+The default and LAN builds retain five prior hooks plus 51 video entries. Alongside the two above,
 the port specializes audio routines `0030B61B` and `0030B817` and the
 race workload `000367C0`. All other addresses use translated code.
 The previously intercepted leaf routines `003098B5` and `0030C891`

@@ -1,8 +1,9 @@
 #include "xr_game_hle.h"
 
 #ifdef TD_HLE
-#ifdef TD_CHECK
+#if defined(TD_CHECK) || defined(TD_VIDEO_CHECK)
 #include <stdatomic.h>
+#include <coreinit/time.h>
 #include "xr_telemetry.h"
 #endif
 #define RECOMP_GENERATED_CODE
@@ -151,6 +152,33 @@ static inline uint32_t color(float luma, float blue, float gv, float gu,
         (xr_pack_q15((luma+gv)+gu)<<8) | (xr_pack_q15(red+luma)<<16);
 }
 
+// The standard XMV matrix has integral Q15 coefficients. The largest
+// unsaturated result is below 2^23. Only saturated blue can exceed
+// 2^24, so integer MADs preserve the rounded byte exactly.
+static inline uint32_t td_q15(int v) {
+    return v<0 ? 0u : v>=255*32768 ? 255u : (unsigned)v>>15;
+}
+
+static void td_convert_420(const uint8_t *y,const uint8_t *u,const uint8_t *v,
+                           unsigned yp,unsigned cp,uint8_t *out,unsigned dp) {
+    for(unsigned row=0;row<8;row++){
+        for(unsigned col=0;col<8;col++){
+            int a=u[col]-128, b=v[col]-128;
+            int blue=66126*a, green=-26640*b-12812*a, red=52298*b;
+            for(unsigned j=0;j<2;j++){
+                #pragma GCC unroll 2
+                for(unsigned i=0;i<2;i++){
+                    unsigned x=2*col+i;
+                    int l=((int)y[j*yp+x]-16)*38139;
+                    store32(out+j*dp+x*4,0xff000000u|td_q15(l+blue)|
+                            td_q15(l+green)<<8|td_q15(l+red)<<16);
+                }
+            }
+        }
+        if(row!=7){y+=2*yp;u+=cp;v+=cp;out+=2*dp;}
+    }
+}
+
 // 16x16 4:2:0 conversion. Preserve the guest's coefficient order, Q15
 // rounding and low-word wrap. Reuse each chroma product for four pixels.
 void sub_002CD892(void) {
@@ -191,7 +219,11 @@ void sub_002CD892(void) {
     store32(save,g_edi);
     uint32_t mask=m[7].ud[0]<<20, bias=m[7].uw[0], cb=m[6].ud[0];
     uint32_t scale=(uint32_t)(m[5].w[0]+m[5].w[1]);
-    for (unsigned row=0; row<8; ++row) {
+    if(mask==0xff000000u && bias==0xfff0u && cb==0xffffff80u && scale==38139u &&
+       x[4].f[0]==66126.f && x[5].f[0]==-26640.f && x[6].f[0]==-12812.f &&
+       x[7].f[0]==52298.f) {
+        td_convert_420(y,u,v,yp,cp,dst,dp);
+    } else for (unsigned row=0; row<8; ++row) {
         for (unsigned col=0; col<8; ++col) {
             float a=(float)(int32_t)(u[row*cp+col]+cb);
             float b=(float)(int32_t)(v[row*cp+col]+cb);
@@ -237,60 +269,7 @@ slow:
     td_original_002CD892();
 }
 
-// Guest memory remains little endian. Reuse a permission-checked stack
-// mapping until the next callback. Crossing or unaligned accesses use the bus.
-typedef struct { uint32_t base; uint8_t *ptr; } TdPage;
-
-static inline TdPage td_page(CPUContext *cpu, uint32_t sp) {
-    uint32_t base=sp & ~4095u;
-    uint8_t *p=xr_vector_span(cpu,base,4096,XR_ACCESS_WRITE);
-    if (p && !xr_vector_span(cpu,base,4096,XR_ACCESS_READ)) p=NULL;
-    return (TdPage){base,p};
-}
-
-static inline uint64_t td_read(CPUContext *cpu,TdPage page,uint32_t a,unsigned n) {
-    uint32_t off=a-page.base;
-    if (page.ptr && off<4096 && !(off&(n-1))) return xr_ram_scalar_read(page.ptr+off,n);
-    return xr_recomp_fast_load_ctx(cpu,a,n);
-}
-
-static inline void td_write(CPUContext *cpu,TdPage page,uint32_t a,unsigned n,uint32_t value) {
-    uint32_t off=a-page.base;
-    if (page.ptr && off<4096 && !(off&(n-1))) xr_ram_scalar_write(page.ptr+off,n,value);
-    else xr_recomp_fast_store_ctx(cpu,a,n,value);
-}
-
-// One local mapping per recurring audio stream. Resolve a fresh page
-// on a boundary. Only the scalar helpers access memory, so unaligned,
-// protected and MMIO accesses still follow the normal guest path.
-static inline TdPage td_stream_page(CPUContext *cpu,TdPage *slot,uint32_t va) {
-    if ((va & ~4095u) != slot->base)
-        *slot=td_page(cpu,va);
-    return *slot;
-}
-#define TD_STREAM_GET(p,a,n) td_read(_xr_cpu,td_stream_page(_xr_cpu,&(p),(a)),(a),n)
-#define TD_STREAM_PUT(p,a,n,v) td_write(_xr_cpu,td_stream_page(_xr_cpu,&(p),(a)),(a),n,(v))
-#define TD_STREAM_READ32(p,a) ((uint32_t)TD_STREAM_GET(p,a,4))
-#define TD_STREAM_READ16(p,a) ((uint16_t)TD_STREAM_GET(p,a,2))
-#define TD_STREAM_READS32(p,a) ((int32_t)TD_STREAM_READ32(p,a))
-#define TD_STREAM_READS16(p,a) ((int16_t)TD_STREAM_READ16(p,a))
-#define TD_STREAM_READF(p,a) ((union {uint32_t u;float f;}){.u=TD_STREAM_READ32(p,a)}.f)
-#define TD_STREAM_WRITE32(p,a,v) TD_STREAM_PUT(p,a,4,(uint32_t)(v))
-#define TD_STREAM_WRITES32 TD_STREAM_WRITE32
-#define TD_STREAM_WRITE16(p,a,v) TD_STREAM_PUT(p,a,2,(uint16_t)(v))
-#define TD_STREAM_WRITES16 TD_STREAM_WRITE16
-#define TD_STREAM_WRITEF(p,a,v) TD_STREAM_WRITE32(p,a,((union {float f;uint32_t u;}){.f=(v)}.u))
-
-#define TD_FRAME_READ32(a) ((uint32_t)td_read(_xr_cpu,page,a,4))
-#define TD_FRAME_READ16(a) ((uint16_t)td_read(_xr_cpu,page,a,2))
-#define TD_FRAME_READS32(a) ((int32_t)TD_FRAME_READ32(a))
-#define TD_FRAME_READS16(a) ((int16_t)TD_FRAME_READ16(a))
-#define TD_FRAME_WRITE32(a,v) td_write(_xr_cpu,page,a,4,(uint32_t)(v))
-#define TD_FRAME_WRITES32 TD_FRAME_WRITE32
-#define TD_FRAME_WRITE16(a,v) td_write(_xr_cpu,page,a,2,(uint16_t)(v))
-#define TD_FRAME_READF(a) ((union {uint32_t u;float f;}){.u=TD_FRAME_READ32(a)}.f)
-#define TD_FRAME_WRITEF(a,v) TD_FRAME_WRITE32(a,((union {float f;uint32_t u;}){.f=(v)}.u))
-
+#include "video_native.h"
 // Generated privately from fingerprinted bodies. Register locals span
 // arithmetic loops, with explicit publication at guest and REP boundaries.
 // MSB-first bitstream. Leave ECX as the remaining count or the
@@ -326,6 +305,72 @@ TD_VEC(MUL,*)
 TD_VEC(ADD,+)
 TD_VEC(SUB,-)
 #undef TD_VEC
+#define TD_VIDEO(id) void td_##id(CPUContext *); extern void td_original_##id(void);
+#include "td_video.inc"
+#undef TD_VIDEO
+
+void td_002D0798(CPUContext *_xr_cpu) { TD_NEXT_BIT(); }
+
+// Preserve the guest stack and saved registers at codec boundaries.
+// The first picture bit selects inter prediction or one of two intra paths.
+void td_002CF71D(CPUContext *_xr_cpu) {
+    PUSH32(g_esp,g_esi);
+    uint32_t stream=MEM_READ32(g_esp+8);
+    g_esi=stream;
+    PUSH32(g_esp,g_edi);
+    g_ecx=stream;
+    PUSH32(g_esp,0x002CF72Au);
+    TD_NEXT_BIT();
+    if(g_eax){
+        PUSH32(g_esp,stream);
+        PUSH32(g_esp,0x002CF774u);
+        td_002CEC7A(_xr_cpu);
+        g_eax=stream+0x114;
+        g_ecx=MEM_READ32(g_eax)==0;
+        MEM_WRITE32(g_eax,g_ecx);
+    }else{
+        MEM_WRITE32(stream+0x114,0);
+        g_edx=7;g_ecx=stream;
+        PUSH32(g_esp,0x002CF73Eu);
+        td_002D084D(_xr_cpu);
+        PUSH32(g_esp,5);
+        PUSH32(g_esp,stream);
+        PUSH32(g_esp,0x002CF746u);
+        td_002D07E5(_xr_cpu);
+        g_edi=g_eax;
+        bool alternate=false;
+        if(MEM_READ8(stream+0xa3)){
+            g_ecx=stream;
+            PUSH32(g_esp,0x002CF758u);
+            TD_NEXT_BIT();
+            alternate=g_eax!=0;
+        }
+        PUSH32(g_esp,g_edi);
+        PUSH32(g_esp,stream);
+        if(alternate){
+            PUSH32(g_esp,0x002CF76Cu);
+            td_002D43F6(_xr_cpu);
+        }else{
+            PUSH32(g_esp,0x002CF763u);
+            td_002CE1A0(_xr_cpu);
+        }
+    }
+    POP32(g_esp,g_edi);
+    POP32(g_esp,g_esi);
+    g_esp+=8;
+}
+
+#ifdef TD_VIDEO_CHECK
+#include "video_check.h"
+#define TD_VIDEO(id) void sub_##id(void) { XR_RECOMP_CONTEXT(); \
+    if(0x##id==0x002CDA91u)td_frame_check(_xr_cpu); \
+    if(td_reference())td_original_##id();else td_##id(_xr_cpu); }
+#else
+#define TD_VIDEO(id) void sub_##id(void) { XR_RECOMP_CONTEXT(); td_##id(_xr_cpu); }
+#endif
+#include "td_video.inc"
+#undef TD_VIDEO
+
 #include "td_kernels.inc"
 #ifdef TD_CHECK
 #include "td_contract.h"
@@ -338,6 +383,9 @@ TD_VEC(SUB,-)
 
 bool game_hle_hooks(void) {
 #ifdef TD_HLE
+#define TD_VIDEO(id) if(!xr_register_hle_hook(0x##id,sub_##id))return false;
+#include "td_video.inc"
+#undef TD_VIDEO
 #define TD_KERNEL(id) if (!xr_register_hle_hook(0x##id,sub_##id)) return false;
 #include "td_hooks.inc"
 #undef TD_KERNEL

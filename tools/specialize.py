@@ -63,6 +63,49 @@ def specialize(body, audit=False, reference=False, traffic=False):
     return body.replace("XR_RECOMP_CONTEXT();", "XR_RECOMP_CONTEXT();\n"+init)
 
 
+def video(unit, out):
+    # Input comes only from the local translation. Keep jump-table and
+    # unrelated shared entry points outside this direct call graph.
+    bodies = dict(re.findall(r"void sub_(\w+)\(void\)\n\{\n(.*?)\n\}", unit, re.S))
+    excluded = {"002CD892", "002CD4CB", "002D2A18", "002D3044",
+                "002D275E", "002D296C", "002D2EFD", "002D2FC2"}
+    keys = [k for k in bodies if k == "002CCB1C" or
+            "002CD199" <= k <= "002D43F6" and k not in excluded]
+    digest = hashlib.sha256("".join(k + bodies[k] for k in keys).encode()).hexdigest()
+    if digest != "a7df8e75a4e1d10dac2ed892ef254aa9b7cb7a27a6e1f8bdcd8dbd131e3374f2":
+        raise ValueError("XMV translation changed, use -NoHle")
+    emit(out / "td_video.inc", "".join(f"TD_VIDEO({k})\n" for k in keys))
+    header = ('#define RECOMP_GENERATED_CODE\n#define XR_RECOMP_CACHED_CONTEXT 1\n'
+              '#include "recomp_types.h"\n#include "recomp_funcs.h"\n'
+              '#include "xr_mmx_pack.h"\n#include "video_native.h"\n'
+              '#define TD_VIDEO(id) void td_##id(CPUContext *);\n#include "td_video.inc"\n')
+    parts = [header for _ in range(4)]
+    for i, k in enumerate(keys):
+        sig = f"void sub_{k}(void)\n{{\n"
+        unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
+        if k in ("002CF71D", "002D0798"):
+            continue  # Native picture dispatcher and bit reservoir.
+        if k == "002D087C":
+            parts[i % 4] += '#include "video_vlc.h"\n'
+            continue
+        b = bodies[k]
+        if "CALL" not in b and "xr_recomp_rep_" not in b:
+            b = specialize(b)
+        # One context for the picture. Keep ABI publication at the I/O,
+        # mixer, presentation and external engine boundaries.
+        b = b.replace("XR_RECOMP_CONTEXT();", "")
+        def direct(m):
+            va = m[1]
+            if va not in keys or va == "002CDA91":
+                return m[0]
+            return f"td_{va}(_xr_cpu)"
+        b = re.sub(r"RECOMP_ABI_CALL\(0x(\w+)u, sub_\1\)", direct, b)
+        parts[i % 4] += f"void td_{k}(CPUContext *_xr_cpu){{\n{b}\n}}\n"
+    for i, source in enumerate(parts):
+        emit(out / f"td_video_{i}.c", source)
+    return unit
+
+
 def main(src, out):
     if out.resolve().is_relative_to(Path(__file__).resolve().parents[1]) or out.resolve() == src.resolve():
         raise ValueError("Use a private build directory outside the repository and input tree")
@@ -90,6 +133,8 @@ def main(src, out):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
                               specialize(body, True, tag == "reference", traffic=chunk == 2) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")
+        if chunk == 86:
+            unit = video(unit, out)
         emit(out / name, unit)
     emit(out / "td_kernels.inc", "".join(includes))
     emit(out / "td_checks.inc", "".join(checks))

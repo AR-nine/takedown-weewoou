@@ -14,3 +14,7 @@
 !/tools/specialize.py
 !/src/td_contract.h
 !/tools/check_audio.py
+!/src/video_native.h
+!/src/video_check.h
+!/src/video_vlc.h
+!/tools/check_video.py
