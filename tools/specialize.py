@@ -81,6 +81,10 @@ def main(src, out):
             body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
             if hashlib.sha256(body.encode()).hexdigest() != expected:
                 raise ValueError(f"Changed sub_{va}, try -NoHle")
+            # Use the original generated definitions for race audio. Skipping
+            # registration alone leaves direct calls bound to the fast wrappers.
+            if chunk == 89 and va != "00307617":
+                continue
             unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
             if va in ("00307617", "002CD892"):
                 continue

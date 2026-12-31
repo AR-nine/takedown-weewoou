@@ -30,6 +30,27 @@ The default build enables PowerPC C replacements and privately generated native 
 | `00307617` | Refills the bit reservoir in one update and consumes the requested bit count | Short packets requiring guest callbacks, unsafe memory or aliasing |
 | `002CD892` | Converts a planar 16×16 4:2:0 tile, sharing chroma products across each 2×2 group and preserving Q15 rounding and final SIMD state | Unsupported coefficients, pitches, mappings or overlapping buffers |
 
+### Race start compatibility profile
+
+The controller and LAN builds keep 15 hooks. The six additional race audio
+routines in chunk 0089 use their original generated definitions for direct
+and indirect calls. This isolates the audio specializations without
+changing GX2 arena growth. The 19-kernel results below describe an earlier
+configuration.
+
+Both the previous build and this profile completed 548 scripted race frames
+after the grid marker in Cemu with 512 MiB reserved. The new run reached
+particle draws at race frame 460. Loopback UDP recorded 295 consecutive
+one-second pulses through presented frame 1960, with no send errors.
+There was initial packet reordering. Eight SSL starvations and zero AX
+underruns were recorded. The 11 runtime suites passed 9,732 checks.
+These fixtures use scripted input only in the test executable.
+
+The Wii U freeze at GO has not been reproduced in Cemu. The profile is
+a diagnostic workaround, not a confirmed hardware fix. Use runtime
+ef85d2e or newer and restart the PC receiver before another console test.
+Check the SD log as well if UDP stops.
+
 ### Specialized audio and video loops
 
 The build runs tools/specialize.py before CMake. The script verifies every selected body and emits private C includes under the build directory. The two original replacements and the new one-bit reader are handwritten. Other kernels retain the translated arithmetic and control flow, with live general and SIMD registers localized across loops, checked stack-page access and explicit state synchronization at calls and REP helpers. This approach keeps game-specific instruction streams out of Git. Use a fresh output directory for each input revision.
