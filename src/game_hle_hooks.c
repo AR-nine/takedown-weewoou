@@ -236,10 +236,77 @@ void sub_002CD892(void) {
 slow:
     td_original_002CD892();
 }
+
+// Guest memory remains little endian. Reuse a permission-checked stack
+// mapping until the next callback. Crossing or unaligned accesses use the bus.
+typedef struct { uint32_t base; uint8_t *ptr; } TdPage;
+
+static inline TdPage td_page(CPUContext *cpu, uint32_t sp) {
+    uint32_t base=sp & ~4095u;
+    uint8_t *p=xr_vector_span(cpu,base,4096,XR_ACCESS_WRITE);
+    if (p && !xr_vector_span(cpu,base,4096,XR_ACCESS_READ)) p=NULL;
+    return (TdPage){base,p};
+}
+
+static inline uint64_t td_read(CPUContext *cpu,TdPage page,uint32_t a,unsigned n) {
+    uint32_t off=a-page.base;
+    if (page.ptr && off<4096 && !(off&(n-1))) return xr_ram_scalar_read(page.ptr+off,n);
+    return xr_recomp_fast_load_ctx(cpu,a,n);
+}
+
+static inline void td_write(CPUContext *cpu,TdPage page,uint32_t a,unsigned n,uint32_t value) {
+    uint32_t off=a-page.base;
+    if (page.ptr && off<4096 && !(off&(n-1))) xr_ram_scalar_write(page.ptr+off,n,value);
+    else xr_recomp_fast_store_ctx(cpu,a,n,value);
+}
+
+#define TD_FRAME_READ32(a) ((uint32_t)td_read(_xr_cpu,page,a,4))
+#define TD_FRAME_READ16(a) ((uint16_t)td_read(_xr_cpu,page,a,2))
+#define TD_FRAME_READS32(a) ((int32_t)TD_FRAME_READ32(a))
+#define TD_FRAME_READS16(a) ((int16_t)TD_FRAME_READ16(a))
+#define TD_FRAME_WRITE32(a,v) td_write(_xr_cpu,page,a,4,(uint32_t)(v))
+#define TD_FRAME_WRITES32 TD_FRAME_WRITE32
+#define TD_FRAME_WRITE16(a,v) td_write(_xr_cpu,page,a,2,(uint16_t)(v))
+#define TD_FRAME_READF(a) ((union {uint32_t u;float f;}){.u=TD_FRAME_READ32(a)}.f)
+#define TD_FRAME_WRITEF(a,v) TD_FRAME_WRITE32(a,((union {float f;uint32_t u;}){.f=(v)}.u))
+
+// Generated privately from fingerprinted bodies. Register locals span
+// arithmetic loops, with explicit publication at guest and REP boundaries.
+// MSB-first bitstream. Leave ECX as the remaining count or the
+// advanced input pointer, matching the two distinct return paths.
+#define TD_NEXT_BIT() do { \
+    const uint32_t stream=g_ecx; \
+    uint32_t remaining=MEM_READ32(stream+4); \
+    if (remaining) { \
+        g_ecx=--remaining; \
+        MEM_WRITE32(stream+4,remaining); \
+        g_eax=(MEM_READ32(stream) >> (remaining&31)) & 1u; \
+    } else { \
+        uint32_t next=MEM_READ32(stream+8); \
+        uint32_t data=MEM_READ32(next); \
+        g_edx=data; g_ecx=next+4; \
+        MEM_WRITE32(stream,data); \
+        MEM_WRITE32(stream+8,next+4); \
+        MEM_WRITE32(stream+4,31); \
+        g_eax=data>>31; \
+    } \
+    g_esp+=4; \
+} while (0)
+#include "td_kernels.inc"
+#ifdef TD_CHECK
+#include "td_contract.h"
+#else
+#define TD_KERNEL(id) void sub_##id(void) { fast_##id(); }
+#endif
+#include "td_hooks.inc"
+#undef TD_KERNEL
 #endif
 
 bool game_hle_hooks(void) {
 #ifdef TD_HLE
+#define TD_KERNEL(id) if (!xr_register_hle_hook(0x##id,sub_##id)) return false;
+#include "td_hooks.inc"
+#undef TD_KERNEL
     return xr_register_hle_hook(0x00307617u,sub_00307617) &&
            xr_register_hle_hook(0x002CD892u,sub_002CD892);
 #else

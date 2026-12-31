@@ -6,6 +6,7 @@ param(
     [string]$Devkit="C:\devkitPro",
     [string]$LanHost="",
     [switch]$NoHle,
+    [string]$Python="python",
     [ValidateRange(1,32)][int]$Jobs=8
 )
 $ErrorActionPreference='Stop'
@@ -19,6 +20,15 @@ $env:TD_OUT=[IO.Path]::GetFullPath($Output)
 $env:TD_HLE=if ($NoHle) {'OFF'} else {'ON'}
 $env:TD_HOST=$LanHost
 $env:TD_JOBS="$Jobs"
+if (!$NoHle) {
+    if ($Python -eq "python" -and !(Get-Command python -ErrorAction SilentlyContinue)) {
+        $Python=(Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1).FullName
+        if (!$Python) { throw "Pass -Python with the Python 3 executable path" }
+    }
+    & $Python "$PSScriptRoot/tools/specialize.py" $env:TD_GEN "$env:TD_OUT/native"
+    if ($LASTEXITCODE) { throw 'HLE specialization failed' }
+}
 Push-Location $PSScriptRoot
 try {
     & "$Devkit\msys2\usr\bin\bash.exe" -l ("$PSScriptRoot/tools/build.sh" -replace '\\','/')

@@ -11,3 +11,5 @@
 !/tools/build.sh
 !/tools/generate.py
 !/.gitattributes
+!/tools/specialize.py
+!/src/td_contract.h

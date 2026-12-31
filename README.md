@@ -23,20 +23,27 @@ Performance and compatibility are experimental. Cemu measurements do not predict
 
 ## Native hooks
 
-The default build enables two PowerPC C replacements. Use `-NoHle` for a translated baseline. CMake checks the SHA-256 of each translated body before renaming the original definition in a private build copy. A mismatch stops the HLE build. The direct call sites resolve to the native symbols, including calls inside the same translation unit. The port registers the same functions with `xr_register_hle_hook` for indirect calls. The external runtime and original generated files stay unchanged.
+The default build enables PowerPC C replacements and privately generated native kernels. Use build.ps1 for configuration and pass -Python with the interpreter path if needed. Use `-NoHle` for a translated baseline. CMake checks the SHA-256 of each translated body before renaming the original definition in a private build copy. A mismatch stops the HLE build. The direct call sites resolve to the native symbols, including calls inside the same translation unit. The port registers the same functions with `xr_register_hle_hook` for indirect calls. The external runtime and original generated files stay unchanged.
 
 | Guest address | Work performed | Fallback |
 | --- | --- | --- |
 | `00307617` | Refills the bit reservoir in one update and consumes the requested bit count | Short packets requiring guest callbacks, unsafe memory or aliasing |
 | `002CD892` | Converts a planar 16×16 4:2:0 tile, sharing chroma products across each 2×2 group and preserving Q15 rounding and final SIMD state | Unsupported coefficients, pitches, mappings or overlapping buffers |
 
-The other six profiled functions still use translated code. `003098B5` and `0030C891` extract bits and decode symbols through tables and callbacks. `0030780D` writes 16-bit samples. `0030B61B` and `0030B817` perform floating-point transforms. `003065CA` combines table indexing with callbacks. The full semantics of those routines remain unverified.
+### Specialized audio and video loops
+
+The build runs tools/specialize.py before CMake. The script verifies every selected body and emits private C includes under the build directory. The two original replacements and the new one-bit reader are handwritten. Other kernels retain the translated arithmetic and control flow, with live general and SIMD registers localized across loops, checked stack-page access and explicit state synchronization at calls and REP helpers. This approach keeps game-specific instruction streams out of Git. Use a fresh output directory for each input revision.
+
+- Audio and bitstream routines cover 0030B61B, 0030B817, 003098B5, 0030780D, 0030C891 and 003065CA.
+- Video routines cover the tile driver 002CDA91, macroblock paths 002CE90E and 002CDD43, coefficient and bit readers 002CE734, 002D0798, 002D087C and 002D07E5, and transform or reconstruction loops 002CF788, 002CFBF5, 002D0ED7, 002D1158, 002D18B4 and 002D1F21.
+
+In TD_CHECK builds the new kernels additionally record input reads, output writes, callback boundaries and register state. The translated arithmetic replays those inputs without sending writes or callbacks to the game a second time. A kernel_check result of 0 indicates a match, 1 an event mismatch, 2 a byte mismatch, 3 a final state mismatch and 4 an inconclusive trace that exceeded the recording buffer. On Cemu the 19 additional kernels each passed eight sampled calls (152 replay checks). The two original hooks also passed 256 calls each. The test samples non-nested executions. Shared runtime helpers are outside this comparison.
 
 ### Cemu verification
 
 In a separate test build, defining `TD_CHECK` on the hooks replays the first 256 eligible calls per address through the translated routines. Each comparison covers the relevant general registers, published frame, MMX and XMM state, stack saves and written bytes. Check the log for `telemetry=hle_check` at samples 1 and 256 for both addresses and for any `equal=0` records. These are sampled checks, not an exhaustive proof. Neither package target enables test input, memory pressure or differential replay.
 
-### Local Cemu measurements, 2026-12-31
+### Previous two-hook Cemu measurements, 2026-12-31
 
 Both tests used the same extracted game, scripted controller fixture and 512 MiB MEM2 reservation. The first draw used RGBA8 (0x1A). Run 463 used translated functions. Run 467 enabled both native hooks and passed 256/256 comparisons for each. The ordinary and LAN WUHB files were checked separately for the absence of the input fixture, memory reservation and differential checks.
 
