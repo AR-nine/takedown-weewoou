@@ -228,7 +228,11 @@ Run 473 presented 1,578 frames, including 105 over 14.268 seconds in the race wi
 
 ### XMV video output
 
-The full-frame movie scheduler publishes Y, U and V directly to the GX2 adapter. This requires a core with `hal_xr_yuv420_publish`. Tile calls and rejected publications retain the CPU path. LAN telemetry reports `full=2` for planar frames. Plane staging and cache publication are included in upload timing. Cemu run 515 recorded 1,739 YUV draws, no dropped frames or render errors, and 520 frames in 17.37 seconds for the 352-line video. Console timing still needs measurement.
+The production and LAN builds write full RGB frames into guest memory. The previous planar-only route reported successful draws in Cemu but produced black video on a Wii U. It is disabled for this port. Native WMV2 decoding remains enabled.
+
+Full frames use two disjoint row bands aligned to the 4:2:0 chroma grid. The guest thread joins the helper before returning. LAN telemetry reports `full=3` for parallel conversion, `full=1` for serial conversion and `full=0` for the tile path. `xmv_yuv_convert_us` includes thread creation and completion.
+
+The Cemu fixture checks the final RGB buffer against the serial converter. Run 520 matched every byte of four non-black 640×480 frames and four 640×352 menu frames. This checks guest output before scanout. Actual Wii U display and timing need hardware verification. The 11 core suites passed 10,092 checks in run 518.
 
 ### GX2 submission check
 

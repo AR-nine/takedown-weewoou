@@ -81,3 +81,36 @@ static void td_frame_check(CPUContext *_xr_cpu){
     xr_telemetry_note("telemetry=video_check height=%u sample=%u reference=%u nonzero=%u ok=%u changed=%u abs=%u peak=%u complete=%u",
                       rows*16,sample,ref,nz!=0,ok&&nz&&!changed,changed,absolute,peak,ok);
 }
+
+#ifdef TD_NATIVE_WMV
+/* The pre-conversion YUV comparison cannot catch a black RGB destination.
+ * Capture the arguments before the callee pops its nine stack arguments. */
+static void td_check_output(CPUContext *_xr_cpu){
+    uint32_t sp=g_esp;
+    unsigned w=MEM_READ32(sp+24),h=MEM_READ32(sp+28),pitch=MEM_READ32(sp+36);
+    uint32_t dst=MEM_READ32(sp+32);
+    uint32_t addr[3]={MEM_READ32(sp+12),MEM_READ32(sp+16),MEM_READ32(sp+20)};
+    bool whole=MEM_READ32(sp)==0x002cdd3f && w==640 && (h==352||h==480) && pitch==2560;
+    td_video_convert(_xr_cpu);
+    static unsigned checked[2];
+    if(!whole||checked[h==480]>=4)return;
+    XrMemory *mem=_xr_cpu->thread->memory;
+    const uint8_t *out=xr_ram_span(mem,dst,h*pitch);
+    const uint8_t *y=xr_ram_span(mem,addr[0],w*h);
+    const uint8_t *u=xr_ram_span(mem,addr[1],w*h/4),*v=xr_ram_span(mem,addr[2],w*h/4);
+    if(!out||!y||!u||!v)return;
+    uint8_t ref[5120];
+    unsigned different=0,lit=0;
+    for(unsigned row=0;row<h;row+=2){
+        xr_yuv420_argb(y+row*w,u+row*w/4,v+row*w/4,w,2,w,w/2,ref,pitch);
+        different+=memcmp(ref,out+row*pitch,sizeof ref)!=0;
+        for(unsigned i=0;i<sizeof ref;i+=4)
+            lit+=(ref[i]|ref[i+1]|ref[i+2])!=0;
+    }
+    if(!different&&lit<w)return;
+    checked[h==480]++;
+    xr_telemetry_note("telemetry=rgb_check height=%u lit=%u mismatch_pairs=%u",h,lit,different);
+}
+#undef TD_RUN_VIDEO
+#define TD_RUN_VIDEO(id) do { if(0x##id==0x002CDA91u)td_check_output(_xr_cpu);else td_##id(_xr_cpu); } while(0)
+#endif

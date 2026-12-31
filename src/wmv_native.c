@@ -102,3 +102,47 @@ failed:
     close_movie(m);
     return false;
 }
+
+#include <coreinit/thread.h>
+#include <stdatomic.h>
+#include "xr_yuv420.h"
+
+/* A bounded, joinable helper has no dependency on the guest lock, GX2,
+ * FFmpeg or the audio callback. No worker survives a movie or guest exit. */
+typedef struct {
+    const uint8_t *y,*u,*v;
+    unsigned width,rows,pitch;
+    uint8_t *out;
+} RGBSlice;
+
+static int convert_slice(int unused,void *arg){
+    (void)unused;
+    const RGBSlice *s=arg;
+    xr_yuv420_argb(s->y,s->u,s->v,s->width,s->rows,s->width,s->width/2,s->out,s->pitch);
+    return 0;
+}
+
+bool td_movie_rgb(const uint8_t *const planes[3],unsigned w,unsigned h,uint8_t *out,unsigned pitch){
+    static atomic_flag busy=ATOMIC_FLAG_INIT;
+    static OSThread helper __attribute__((aligned(64)));
+    static uint8_t stack[32768] __attribute__((aligned(64)));
+    RGBSlice top={planes[0],planes[1],planes[2],w,h,pitch,out};
+    if(h>=128 && !(h&3) && !atomic_flag_test_and_set(&busy)){
+        unsigned half=h/2, pixels=half*w;
+        RGBSlice bottom={planes[0]+pixels,planes[1]+pixels/4,planes[2]+pixels/4,
+                         w,half,pitch,out+half*pitch};
+        if(OSCreateThread(&helper,convert_slice,0,&bottom,stack+sizeof stack,sizeof stack,
+                          OSGetThreadPriority(OSGetCurrentThread()),OS_THREAD_ATTRIB_AFFINITY_ANY)){
+            top.rows=half;
+            OSResumeThread(&helper);
+            convert_slice(0,&top);
+            int result;
+            OSJoinThread(&helper,&result);
+            atomic_flag_clear(&busy);
+            return true;
+        }
+        atomic_flag_clear(&busy);
+    }
+    convert_slice(0,&top);
+    return false;
+}
