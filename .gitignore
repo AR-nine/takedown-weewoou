@@ -1,0 +1,13 @@
+# Default deny. Review each new source path before tracking it.
+*
+!/.gitignore
+!/README.md
+!/CMakeLists.txt
+!/build.ps1
+!/src/
+!/src/entry.c
+!/src/game_hle_hooks.c
+!/tools/
+!/tools/build.sh
+!/tools/generate.py
+!/.gitattributes
