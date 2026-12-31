@@ -229,3 +229,7 @@ Run 473 presented 1,578 frames, including 105 over 14.268 seconds in the race wi
 ### XMV video output
 
 The full-frame movie scheduler publishes Y, U and V directly to the GX2 adapter. This requires a core with `hal_xr_yuv420_publish`. Tile calls and rejected publications retain the CPU path. LAN telemetry reports `full=2` for planar frames. Plane staging and cache publication are included in upload timing. Cemu run 515 recorded 1,739 YUV draws, no dropped frames or render errors, and 520 frames in 17.37 seconds for the 352-line video. Console timing still needs measurement.
+
+### GX2 submission check
+
+With the tiled Espresso adapter, Cemu test 516 reached crash1.rws and presented 21 frames after the race marker. Median vtx_submit_us across the first five progress intervals after ident0.awd was 17,178 µs versus 17,748 µs in historical run 492. These short emulator samples do not establish a console speedup. The fixture recorded 3,836 planar draws, 49,094,610 accepted NV2A commands, zero rejections, dropped frames or render errors. Only the fixture uses scripted input. Both release packages disable Top-10 and use normal controller input.
