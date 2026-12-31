@@ -46,14 +46,30 @@ run(tools / "recomp_cafeos.py", upstream, xbe, "--all", "--split", "250",
     "--disasm-dir", dis, "--func-id-dir", fid, "--abi-dir", abi,
     "--output-dir", out / "recomp", "--gen-dir", gen)
 run(tools / "fold_mmx.py", gen)
+# Yield on the two observed worker wait back-edges only.
+if seeds:
+    worker = gen / "recomp_0094.c"
+    code = worker.read_text(encoding="utf-8")
+    for label in ("00351A70", "00351BF0"):
+        branch = f"if (CMP_NE(_fa, _fb)) goto loc_{label};"
+        if code.count(branch) != (2 if label == "00351A70" else 1):
+            raise RuntimeError(f"Check wait loop {label} after generator changes")
+        code = code.replace(branch, f"if (CMP_NE(_fa, _fb)) {{ RECOMP_SPIN_WAIT(0x{label}u); goto loc_{label}; }}", 1)
+    worker.write_text(code, encoding="utf-8", newline="\n")
+
 dispatch = gen / "recomp_dispatch.c"
 if "wiiu_register_all_recomp_functions" not in dispatch.read_text(encoding="utf-8"):
     with dispatch.open("a", encoding="utf-8", newline="\n") as f:
         f.write("""
 #include "xr_icall.h"
+static bool td_invoke(XrGuestThread *thread, void *opaque) {
+    (void)thread;
+    ((recomp_func_t)opaque)();
+    return true;
+}
 bool wiiu_register_all_recomp_functions(XrIcallTable *calls) {
     for (size_t n = 0; n < g_recomp_table_size; ++n) {
-        if (!xr_icall_add_manual(calls, g_recomp_table[n].xbox_va, g_recomp_table[n].func))
+        if (!xr_icall_add(calls, g_recomp_table[n].xbox_va, td_invoke, (void *)g_recomp_table[n].func))
             return false;
     }
     return true;

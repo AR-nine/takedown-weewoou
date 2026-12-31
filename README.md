@@ -20,3 +20,36 @@ Use your PC's IPv4 address for -LanHost. Override -Runtime, -Upstream, -Devkit, 
 Copy one WUHB into sd:/wiiu/apps/takedown_weewoou/ and your entire extracted game under its game/ folder so game/default.xbe exists. Use the same tree on Cemu's virtual SD. Keep writable space for saves and xr-default-main.log. For diagnostics on a trusted LAN put the receiver IPv4 on the first line of debug-ip.txt in the app folder (overrides the fallback), listen on UDP 44052 and launch the LAN build from Aroma or Wiiload. Remove that file for offline operation. Sending a WUHB does not transfer game data.
 
 Performance and compatibility are experimental. Cemu measurements do not predict Espresso speed.
+
+## Native hooks
+
+The default build enables two PowerPC C replacements. Use `-NoHle` for a translated baseline. CMake checks the SHA-256 of each translated body before renaming the original definition in a private build copy. A mismatch stops the HLE build. The direct call sites resolve to the native symbols, including calls inside the same translation unit. The port registers the same functions with `xr_register_hle_hook` for indirect calls. The external runtime and original generated files stay unchanged.
+
+| Guest address | Work performed | Fallback |
+| --- | --- | --- |
+| `00307617` | Refills the bit reservoir in one update and consumes the requested bit count | Short packets requiring guest callbacks, unsafe memory or aliasing |
+| `002CD892` | Converts a planar 16×16 4:2:0 tile, sharing chroma products across each 2×2 group and preserving Q15 rounding and final SIMD state | Unsupported coefficients, pitches, mappings or overlapping buffers |
+
+The other six profiled functions still use translated code. `003098B5` and `0030C891` extract bits and decode symbols through tables and callbacks. `0030780D` writes 16-bit samples. `0030B61B` and `0030B817` perform floating-point transforms. `003065CA` combines table indexing with callbacks. The full semantics of those routines remain unverified.
+
+### Cemu verification
+
+In a separate test build, defining `TD_CHECK` on the hooks replays the first 256 eligible calls per address through the translated routines. Each comparison covers the relevant general registers, published frame, MMX and XMM state, stack saves and written bytes. Check the log for `telemetry=hle_check` at samples 1 and 256 for both addresses and for any `equal=0` records. These are sampled checks, not an exhaustive proof. Neither package target enables test input, memory pressure or differential replay.
+
+### Local Cemu measurements, 2026-12-31
+
+Both tests used the same extracted game, scripted controller fixture and 512 MiB MEM2 reservation. The first draw used RGBA8 (0x1A). Run 463 used translated functions. Run 467 enabled both native hooks and passed 256/256 comparisons for each. The ordinary and LAN WUHB files were checked separately for the absence of the input fixture, memory reservation and differential checks.
+
+| Window | Translated FPS | Native FPS | Native frames / seconds | Guest ms per frame before → after |
+| --- | ---: | ---: | ---: | ---: |
+| englis30.xmv | 6.28 | 8.11 | 65 / 8.018 | 165.96 → 124.28 |
+| _FEMain.xmv | 1.94 | 2.52 | 43 / 17.041 | 505.18 → 393.70 |
+| CAR1.bgv | 5.14 | 8.89 | 54 / 6.074 | 152.91 → 58.91 |
+| TrD_ENG.xmv | 4.66 | 8.83 | 80 / 9.055 | 211.98 → 111.22 |
+| Race after crash1.rws | 5.77 | 7.40 | 113 / 15.261 | 99.93 → 60.04 |
+
+FPS uses the difference in presented frames divided by elapsed time between the first and last heartbeat with the indicated last file. The race window uses ident0.awd after crash1.rws. Guest time is the profile-frame-weighted mean for those intervals. The race difference was +28.4%. These are short single-run observations. Loading, controller timing, host workload and scene transitions vary, so the difference cannot be attributed solely to the hooks. No physical Wii U measurement was made for this revision.
+
+Run 467 presented 1,384 frames and accepted 30,810,952 NV2A commands. It recorded zero NV2A or push-buffer rejections, dropped frames, render errors, memory faults or AX underruns. One SSL starvation remained. Both runs logged a failed 2 MiB guest VM reservation and continued into the race. Cemu also logged a host audio device enumeration error during startup. The test checks counters, not audible output.
+
+The separate Cemu runtime regression on core 95fe576 passed all 9,712 checks across 11 suites. These checks are independent of the 512 live HLE comparisons.
