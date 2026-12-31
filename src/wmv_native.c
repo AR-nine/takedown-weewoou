@@ -115,9 +115,58 @@ typedef struct {
     uint8_t *out;
 } RGBSlice;
 
+/* Q15 BT.601 results are in [-282, 534] after the shift. Bias into
+ * one small clipping table so saturated pixels need no conditional branches.
+ * The byte order here is guest BGRA on big-endian Espresso. */
+#if defined(ESPRESSO) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define RAMP16(n) n,n+1,n+2,n+3,n+4,n+5,n+6,n+7,n+8,n+9,n+10,n+11,n+12,n+13,n+14,n+15
+static const uint8_t clip[832] = {
+    [288]=RAMP16(0),RAMP16(16),RAMP16(32),RAMP16(48),
+    RAMP16(64),RAMP16(80),RAMP16(96),RAMP16(112),
+    RAMP16(128),RAMP16(144),RAMP16(160),RAMP16(176),
+    RAMP16(192),RAMP16(208),RAMP16(224),RAMP16(240),
+    [544 ... 831]=255
+};
+#undef RAMP16
+static inline uint32_t rgb_word(int y,int blue,int green,int red){
+    const uint8_t *sat=clip+288;
+    int l=(y-16)*38139;
+    return ((uint32_t)sat[(l+blue)>>15]<<24)|((uint32_t)sat[(l+green)>>15]<<16)|
+           ((uint32_t)sat[(l+red)>>15]<<8)|255u;
+}
+static void rgb_lines(const RGBSlice *s){
+    for(unsigned row=0;row<s->rows;row+=2){
+        uint8_t *dst=s->out+row*s->pitch;
+        const uint8_t *y=s->y+row*s->width;
+        for(unsigned x=0;x<s->width;x+=8){
+            /* Complete cache lines only. Both rows belong to this worker. */
+            __asm__ volatile("dcbz 0,%0" :: "r"(dst+4*x) : "memory");
+            __asm__ volatile("dcbz 0,%0" :: "r"(dst+s->pitch+4*x) : "memory");
+            for(unsigned k=x;k<x+8;k+=2){
+                unsigned i=row/2*(s->width/2)+k/2;
+                int u=s->u[i]-128,v=s->v[i]-128;
+                int blue=66126*u,green=-26640*v-12812*u,red=52298*v;
+                #pragma GCC unroll 2
+                for(unsigned j=0;j<2;j++){
+                    const uint8_t *src=y+j*s->width+k;
+                    uint32_t pair[2]={rgb_word(src[0],blue,green,red),rgb_word(src[1],blue,green,red)};
+                    memcpy(__builtin_assume_aligned(dst+j*s->pitch+4*k,4),pair,8);
+                }
+            }
+        }
+    }
+}
+#endif
+
 static int convert_slice(int unused,void *arg){
     (void)unused;
     const RGBSlice *s=arg;
+#if defined(ESPRESSO) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    if(!(s->width&7u)&&!(((uintptr_t)s->out|s->pitch)&31u)){
+        rgb_lines(s);
+        return 0;
+    }
+#endif
     xr_yuv420_argb(s->y,s->u,s->v,s->width,s->rows,s->width,s->width/2,s->out,s->pitch);
     return 0;
 }
