@@ -76,11 +76,92 @@ def video(ff, src, out):
     return f'{src.name} -> {key}.264 packets={len(packets)} pictures={frame}'
 
 
+
+def le(data, offset):
+    return struct.unpack_from('<I', data, offset)[0]
+
+
+def music_tracks(path, bank_id):
+    # The audited WBND v3 layout contains 22 separate ASF files per bank.
+    bank = path.read_bytes()
+    if bank[:8] != b'WBND\x03\x00\x00\x00':
+        raise ValueError(f'Unsupported XWB version in {path}')
+    meta, entries, base = [le(bank, x) for x in (8, 16, 32)]
+    if le(bank, meta+4) != 22 or le(bank, meta+24) != 24 or base + le(bank, 36) > len(bank):
+        raise ValueError(f'Unsupported XWB table in {path}')
+    for i in range(22):
+        start, size = struct.unpack_from('<II', bank, entries+24*i+8)
+        if start+size > le(bank, 36):
+            raise ValueError('XWB track extends past the audio region')
+        yield bank_id*22+i, bank[base+start:base+start+size]
+
+
+def audio(ff, dest, track, asf):
+    if asf[:16] != bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c'):
+        raise ValueError('Missing ASF header')
+    header = struct.unpack_from('<Q', asf, 16)[0]
+    count = struct.unpack_from('<Q', asf, header+40)[0]
+    if not 1 <= count <= 4096 or header+50+7468*count != len(asf):
+        raise ValueError('Unsupported ASF packet geometry')
+    records = []
+    for i in range(count):
+        offset = header+50+i*7468
+        packet = asf[offset:offset+7468]
+        if packet[:6] != bytes.fromhex('820000085d0a') or le(packet, 19) != 7431:
+            raise ValueError('Expected one 7431-byte WMAV2 block per packet')
+        block = packet[27:27+7431]
+        # The first packet lacks the preceding reservoir frame and the
+        # decoder trims two synthesis frames. Flush emits one final frame.
+        frames = 2048*((block[0] & 15) - (3 if i == 0 else 0))
+        if frames < 0:
+            raise ValueError('Invalid WMAV2 packet duration')
+        records.append((zlib.crc32(block), frames))
+    records.append((0, 2048))
+    pcm = subprocess.run([ff, '-loglevel', 'error', '-xerror', '-i', 'pipe:0',
+                          '-map', '0:a:0', '-ar', '44100', '-ac', '2',
+                          '-f', 's16le', '-'], input=asf, stdout=subprocess.PIPE,
+                         check=True).stdout
+    if len(pcm) != 4*sum(n for _, n in records):
+        raise ValueError(f'Unexpected decoded length for track {track}')
+    index = bytearray(struct.pack('>4sIII', b'TDA1', track, 44100, count))
+    pos = 0
+    for key, n in records:
+        index.extend(struct.pack('>III', key, n, zlib.crc32(pcm[pos:pos+4*n])))
+        pos += 4*n
+    key = f'{records[0][0]:08x}'
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        raw, idx = Path(tmp)/'raw', Path(tmp)/'index'
+        raw.write_bytes(pcm)
+        idx.write_bytes(index + struct.pack('>I', zlib.crc32(index)))
+        publish(raw, dest / (key + '.pcm'))
+        publish(idx, dest / (key + '.idx'))
+    print(f'track={track} key={key} packets={count} frames={pos//4}', flush=True)
+    return key
+
+
+def prepare_audio(ff, root, dest):
+    names = {p.name.lower(): p for p in root.rglob('*') if p.suffix.lower() == '.xwb'}
+    dest.mkdir(parents=True, exist_ok=True)
+    keys = set()
+    for bank_id in range(2):
+        name = f'_eatrax{bank_id}.xwb'
+        if name not in names:
+            raise ValueError(f'Missing {name} under {root}')
+        for track, asf in music_tracks(names[name], bank_id):
+            key = audio(ff, dest, track, asf)
+            if key in keys:
+                raise ValueError('Ambiguous first WMAV2 block')
+            keys.add(key)
+    print(f'Validated {len(keys)} stereo streams')
+
+
 def prepare(args):
     root, out = args.game.resolve(), args.output.resolve()
     if not root.is_dir() or root == out:
         raise ValueError('Expected an extracted disc and a separate cache directory')
     ff = args.ffmpeg
+    if args.only in ('all', 'audio'):
+        prepare_audio(ff, root, out/'audio')
     if args.only in ('all', 'video'):
         files = sorted(p for p in root.rglob('*') if p.suffix.lower() == '.xmv')
         if not files or len({asset_id(p.name) for p in files}) != len(files):
@@ -105,7 +186,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('game', type=Path, help='Directory containing default.xbe')
     parser.add_argument('--output', type=Path, default=Path('wiiu_cache'))
-    parser.add_argument('--only', choices=['all', 'video'], default='all')
+    parser.add_argument('--only', choices=['all', 'video', 'audio'], default='all')
     parser.add_argument('--ffmpeg', default=shutil.which('ffmpeg') or 'ffmpeg')
     parser.add_argument('--jobs', type=int, choices=range(1, 9), default=2)
     prepare(parser.parse_args())

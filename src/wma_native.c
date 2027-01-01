@@ -1,6 +1,7 @@
 /* One decoder per stream. The guest retains ASF demux, file ownership,
  * stream scheduling and SSL callbacks. All lengths here count stereo frames. */
 #include "wma_native.h"
+#include "td_assets.h"
 #include "xr_telemetry.h"
 #include <coreinit/time.h>
 #include <libavcodec/avcodec.h>
@@ -10,18 +11,26 @@
 #include <string.h>
 #include <stdbool.h>
 
-enum { FIFO = 65536 };
+enum { FIFO = 65536, HISTORY = 3, MUSIC_BLOCK = 7431 };
+typedef struct { uint32_t source,frames,output; } PcmRecord;
+typedef struct { uint32_t magic,track,hz,count; PcmRecord record[]; } PcmIndex;
 struct TDWma {
     AVCodecContext *ctx;
     AVPacket *packet;
     AVFrame *frame;
     unsigned read, count, packets;
     uint64_t ticks, frames;
+    FILE *cache;
+    PcmIndex *index;
+    uint8_t history[HISTORY][MUSIC_BLOCK];
+    uint8_t scratch[15*2048*4];
     uint8_t pcm[FIFO * 4];
 };
 
 void td_wma_close(TDWma *w) {
     if (!w) return;
+    if(w->cache)fclose(w->cache);
+    av_free(w->index);
     av_packet_free(&w->packet);
     av_frame_free(&w->frame);
     avcodec_free_context(&w->ctx);
@@ -75,9 +84,7 @@ static inline uint16_t pcm16(float x) {
     return (uint16_t)bits;
 }
 
-int td_wma_feed(TDWma *w,const uint8_t *data,unsigned length) {
-    if (!w || (data?length!=(unsigned)w->ctx->block_align:length!=0)) return -1;
-    uint64_t start=OSGetSystemTime();
+static int decode_block(TDWma *w,const uint8_t *data,unsigned length,bool discard) {
     if (data) {
         if (av_packet_make_writable(w->packet)<0) return -1;
         memcpy(w->packet->data,data,length);
@@ -87,6 +94,7 @@ int td_wma_feed(TDWma *w,const uint8_t *data,unsigned length) {
     if (rc<0) return rc;
     AVFrame *f=w->frame;
     while ((rc=avcodec_receive_frame(w->ctx,f))==0) {
+        if(discard){av_frame_unref(f);continue;}
         unsigned n=f->nb_samples;
         if (f->format!=AV_SAMPLE_FMT_FLTP || f->ch_layout.nb_channels!=2 ||
             n>FIFO-w->count || !f->data[0] || !f->data[1]) {
@@ -104,9 +112,91 @@ int td_wma_feed(TDWma *w,const uint8_t *data,unsigned length) {
         av_frame_unref(f);
     }
     if (rc!=AVERROR_EOF && rc!=AVERROR(EAGAIN)) return rc;
+    return 0;
+}
+
+static void try_pcm(TDWma *w,uint32_t key) {
+    char path[56];
+    snprintf(path,sizeof path,"audio/%08x.idx",key);
+    FILE *f=td_cache_open(path);
+    if(!f)return;
+    PcmIndex header,*idx=NULL;
+    uint32_t check;
+    if(fread(&header,sizeof header,1,f)==1&&header.magic==0x54444131&&
+       header.track<44&&header.hz==44100&&header.count&&header.count<=4096){
+        unsigned n=sizeof header+(header.count+1)*sizeof(PcmRecord);
+        idx=av_malloc(n);
+        if(idx){
+            *idx=header;
+            if(fread(idx->record,sizeof(PcmRecord),idx->count+1,f)!=idx->count+1||
+               fread(&check,4,1,f)!=1||td_crc32((const uint8_t *)idx,n)!=check)
+                av_freep(&idx);
+        }
+    }
+    fclose(f);
+    if(!idx)return;
+    snprintf(path,sizeof path,"audio/%08x.pcm",key);
+    w->cache=td_cache_open(path);
+    if(!w->cache){av_free(idx);return;}
+    w->index=idx;
+}
+
+static bool read_pcm(TDWma *w,const uint8_t *data,uint32_t hash){
+    if(w->packets>w->index->count ||
+       (data!=NULL)!=(w->packets<w->index->count))return false;
+    PcmRecord rec=w->index->record[w->packets];
+    unsigned n=rec.frames;
+    int units=data?(int)(data[0]&15)-(w->packets?0:3):1;
+    if(rec.source!=hash||units<0||n!=(unsigned)units*2048||n>FIFO-w->count)return false;
+    /* Validate before publishing a new write position. Partial reads may
+     * modify only spare FIFO space and are safe to overwrite on fallback. */
+    unsigned at=(w->read+w->count)&(FIFO-1);
+    unsigned head=n<FIFO-at?n:FIFO-at;
+    uint8_t *dst=w->pcm+4*at;
+    if(head<n)dst=w->scratch;
+    if(fread(dst,4,n,w->cache)!=n||td_crc32(dst,4*n)!=rec.output)return false;
+    if(head<n){
+        memcpy(w->pcm+4*at,dst,4*head);
+        memcpy(w->pcm,dst+4*head,4*(n-head));
+    }
+    if(data)memcpy(w->history[w->packets%HISTORY],data,MUSIC_BLOCK);
+    w->frames+=n;
+    w->count+=n;
+    if(!w->packets||!(w->packets%128)||!data)
+        xr_telemetry_note("telemetry=td_pcm_cache track=%u packet=%u frames=%u eof=%u",
+            w->index->track,w->packets,n,!data);
+    return true;
+}
+
+int td_wma_feed(TDWma *w,const uint8_t *data,unsigned length) {
+    if (!w || (data?length!=(unsigned)w->ctx->block_align:length!=0)) return -1;
+    uint64_t start=OSGetSystemTime();
+    uint32_t hash=0;
+    if(length==MUSIC_BLOCK && (!w->packets||w->cache)){
+        hash=td_crc32(data,length);
+        if(!w->packets)try_pcm(w,hash);
+    }
+    if(!w->cache||!read_pcm(w,data,hash)){
+        if(w->cache){
+            xr_telemetry_note("telemetry=td_pcm_fallback track=%u packet=%u",w->index->track,w->packets);
+            fclose(w->cache);w->cache=NULL;
+            av_freep(&w->index);
+            /* Warm the WMAv2 bit reservoir and synthesis overlap without
+             * duplicating PCM or guest notifications. The queued tail
+             * belongs to SSL and must remain untouched. */
+            unsigned first=w->packets>HISTORY?w->packets-HISTORY:0;
+            for(unsigned i=first;i<w->packets;i++){
+                int result=decode_block(w,w->history[i%HISTORY],MUSIC_BLOCK,true);
+                if(result<0)return result;
+            }
+        }
+        int result=decode_block(w,data,length,false);
+        if(result<0)return result;
+    }
     w->ticks+=OSGetSystemTime()-start;
     if (++w->packets<=3 || !(w->packets&63))
-        xr_telemetry_note("telemetry=wma_native packets=%u frames=%llu decode_us=%llu buffered=%u",
+        xr_telemetry_note(w->cache?"telemetry=pcm_read packets=%u frames=%llu read_us=%llu buffered=%u":
+            "telemetry=wma_native packets=%u frames=%llu decode_us=%llu buffered=%u",
             w->packets,(unsigned long long)w->frames,(unsigned long long)OSTicksToMicroseconds(w->ticks),w->count);
     return 0;
 }

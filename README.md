@@ -32,6 +32,28 @@ slots). Cemu 2.6 run 651 decoded the intros and `_FEMain.xmv` via H264DEC.
 A corrupt test access unit in run 652 switched to WMV2 at packet 15.
 The console decoder still requires on-device verification.
 
+### EA Trax PCM
+
+Use `--only audio` to rebuild the audio subdirectory. The two local
+version 3 wave banks `_EATrax0.xwb` and `_EATrax1.xwb` supply 22 tracks
+each. The tool checks the ASF layout and the WMAv2 frame count including
+the synthesis delay and final overlap. The PC run verified 23,188
+compressed blocks, 378,036,224 stereo frames and 44 flush records.
+Allow about 1.52 GB for the 44.1 kHz signed 16-bit little-endian PCM
+and its indices.
+
+The port identifies the source using the compressed packet, checks
+each slice of PCM before publishing it to the existing FIFO and keeps
+the original EOF and SSL callbacks. On a failed read, up to three prior
+packets restore the WMAv2 reservoir before decoding the current packet.
+A missing index, an unmatched seek, movie audio and 48 kHz introductions
+use FFmpeg. The disc's ASF demux and file reads still run. On a slow SD
+card, omit the audio directory to compare timing with WMAv2.
+
+Cemu run 653 read tracks 28 and 15 from the cache. In run 654 a
+corrupt second PCM block for track 39 switched back to WMAv2 and
+delivered another 12,288 stereo frames without signalling a decode error.
+
 ## Current controller behavior
 
 - `takedown_weewoou.wuhb` uses physical controllers only.
