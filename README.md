@@ -1,12 +1,37 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 13ac802). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 2e5c26b). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
 - `takedown_weewoou.wuhb` uses physical controllers only.
 - `takedown_lan.wuhb` starts an unattended diagnostic drive. Leave the pads neutral when launching. Any button or either stick beyond a radial 10% dead zone on the GamePad or any of four Pro channels cancels automation on the next input scan for the rest of the process. Restart the app to rearm. The LAN receiver shows `td_pilot manual=1` on takeover.
 - The driver watches successful resource opens, pulses Start/A through skippable movies and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
+
+## Sound bank loading and DirectSound stop diagnostics
+
+Use core `2e5c26b` or later. During the transition from `single.awd` to
+`US/C3_V1/sound.awd`, the game waits in `0020B590` for GetStatus to clear
+bit 0. DirectSound can acknowledge a voice interrupt while its manager is
+busy and leave the stop flag (`0x8000` at object offset `0x12`) set. The
+core retries idle delivery while a stopped non-persistent voice remains
+linked. The guest driver still owns the flags and the wait.
+
+The LAN executable wraps the translated `002FC090` only to observe the
+blocking call site. It checks the elapsed time every 256 polls and queues
+one `td_stop_wait` record per sustained wait over 100 ms. The heartbeat
+publishes the returned status, flags, handles, list, manager busy count,
+last handle mapping, format and hardware state outside the DirectSound
+critical section. Compare this with the core's `apu_stop_wait` record.
+A hardware descriptor can already be idle while the guest is waiting.
+
+To exercise this diagnostic in a configured build, run
+`cmake --build build-td-port --target td_stop_contract` from the parent
+directory. Launch `td_stop_contract.rpx` in Cemu and check
+`sd:/td-stop-probe.txt`. The test calls the translated status function
+with synthetic data, including a 120 ms wait, completion and an ordinary
+playback query. Its handles are fixture values. Neither package includes
+the test executable.
 
 ## Build on Windows
 
@@ -19,7 +44,7 @@ python .\takedown-weewoou\tools\generate.py .\game\default.xbe --out .\private-t
 powershell -ExecutionPolicy Bypass -File .\takedown-weewoou\build.ps1 -Generated .\private-td\gen -LanHost 192.168.1.20
 ~~~
 
-Use your PC's IPv4 address for -LanHost. Override -Runtime, -Upstream, -Devkit, -Output or -Jobs as needed. Without -Generated the script reuses an existing private game_recomp/gen. Default build-td-port contains takedown_weewoou.rpx, takedown_weewoou.wuhb and takedown_lan.wuhb. Both packages use normal controls. Only the LAN target embeds the optional receiver fallback. Without it use debug-ip.txt. Rebuild from the same executable revision as the SD copy. Other revisions are unverified.
+Use your PC's IPv4 address for -LanHost. Override -Runtime, -Upstream, -Devkit, -Output or -Jobs as needed. Without -Generated the script reuses an existing private game_recomp/gen. Default build-td-port contains takedown_weewoou.rpx, takedown_weewoou.wuhb and takedown_lan.wuhb. The standard build uses physical controls. The LAN target adds the diagnostic driver, stop probe and optional receiver fallback. Without it use debug-ip.txt. Rebuild from the same executable revision as the SD copy. Other revisions are unverified.
 
 ## Aroma and Cemu
 
@@ -526,3 +551,37 @@ The LAN run ended at 5,149 presentations with 158,844,232 NV2A commands,
 382 SSL packets and 13 late refills. No NV2A rejection, dropped frame,
 render error or AX underrun was recorded. Use the longer instrumented
 run above for the track change and impact checks.
+
+### Stop and bank transition validation on core 2e5c26b
+
+Cemu run 571 passed all 10,186 checks in 12 suites, including 19 new
+APU checks and 13 diagnostics checks. The core fixture forced a stale
+ACTIVE bit and an acknowledged but unprocessed stop, and verified a
+fresh VOICE_ON, a second channel and unchanged packet counters on retry.
+The separate port fixture observed one deferred status report at 120 ms.
+
+The packaged LAN run 570 passed both bank opens and reached
+`crash1.rws` and `ident0.awd`. It continued for 2,242 presentations in
+330.712 seconds between the first drive heartbeat and the last, or
+6.78 FPS in Cemu including the pre-start sequence. Two impact resumes
+were logged. The final heartbeat at 414.486 seconds showed 6,488
+presentations, 304,257,711 accepted NV2A commands, zero NV2A or
+push-buffer rejections, zero render errors, zero dropped frames and
+zero AX underruns. There were 44 late SSL refills.
+
+Track 24 ended at 566 complete blocks. The log shows idle and both
+trap reads for voice 0046, an XWB read, a DJ interlude and a fresh
+stream for track 28. During the next 62.314 seconds, SSL completions
+rose from 759 to 920 and WMA packets from 874 to 1,039. All 264
+rolling 30-second windows from the first song showed advances in
+presentations, SSL, WMA decoding and nonzero AX output. AX measures
+the full mix. The private per-voice test above measures music separately.
+
+The packaged standard build reached 1,107 presentations in boot test
+572 with physical input only. ELF inspection confirmed that the driver
+and GetStatus wrapper are linked only in the LAN package.
+
+No prolonged stop or idle retry occurred in this gameplay run. The
+retry path was exercised by the contract. Recheck on Wii U hardware
+to establish the original timing and identify any remaining stalled
+handle.

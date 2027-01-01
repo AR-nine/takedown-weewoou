@@ -29,9 +29,11 @@ void __wrap_xr_telemetry_vfs(bool returned,unsigned ordinal,const char *path,uin
 }
 
 void __real_xr_telemetry_heartbeat(uint64_t,unsigned,unsigned,bool,bool);
+void td_stop_report(void);
 void __wrap_xr_telemetry_heartbeat(uint64_t pcm,unsigned frames,unsigned shown,bool done,bool final) {
     displayed=shown;
     __real_xr_telemetry_heartbeat(pcm,frames,shown,done,final);
+    td_stop_report();
 }
 
 static void td_take(int pad,uint32_t buttons,float x,float y,float u,float v) {

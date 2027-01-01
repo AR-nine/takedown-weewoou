@@ -24,8 +24,10 @@
 !/tools/check_ssl.py
 !/src/td_ssl_state.c
 !/src/td_pilot.c
+!/src/td_stop_probe.c
 !/tools/pilot.cmake
 !/src/td_wma_guest.c
 !/src/wma_native.c
 !/src/wma_native.h
 !/tools/check_wma.py
+!/tools/stop_contract.c

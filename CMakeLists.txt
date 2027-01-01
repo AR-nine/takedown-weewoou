@@ -119,5 +119,17 @@ add_custom_target(packages DEPENDS takedown_weewoou_wuhb takedown_lan_wuhb)
 
 include(tools/pilot.cmake)
 target_include_directories(takedown_lan PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_sources(takedown_lan PRIVATE src/td_pilot.c)
-target_link_options(takedown_lan PRIVATE -Wl,--wrap=xr_telemetry_vfs -Wl,--wrap=xr_telemetry_heartbeat)
+target_sources(takedown_lan PRIVATE src/td_pilot.c src/td_stop_probe.c)
+target_link_options(takedown_lan PRIVATE -Wl,--wrap=xr_telemetry_vfs -Wl,--wrap=xr_telemetry_heartbeat
+    -Wl,--wrap=sub_002FC090)
+
+# Optional private Cemu fixture. Only the status function from the user's
+# generated translation unit survives section garbage collection.
+add_executable(td_stop_contract EXCLUDE_FROM_ALL tools/stop_contract.c
+    src/td_stop_probe.c "${GUEST_DIR}/recomp_0088.c")
+target_include_directories(td_stop_contract PRIVATE "${GUEST_DIR}" "${XBOXRECOMP_DIR}/src/apu")
+target_link_libraries(td_stop_contract PRIVATE xboxrecomp_wiiu_core)
+target_compile_options(td_stop_contract PRIVATE -O2 -g0 -ffunction-sections -fdata-sections)
+target_link_options(td_stop_contract PRIVATE -Wl,--gc-sections
+    -Wl,--wrap=xr_recomp_current -Wl,--wrap=xr_telemetry_note -Wl,--wrap=sub_002FC090)
+wut_create_rpx(td_stop_contract)
