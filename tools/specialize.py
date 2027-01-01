@@ -8,8 +8,8 @@ import sys
 AUDITED = {
     "00034130": "04bee662f310910e70b1f85c770c0bd0c1383ea7137bc80259b1380a983d7452",
     "001ADA40": "ad5621a1469c3966942680cd25da163ac54ba8dcee0758a9b0222824f8398268",
-    "0030780D": "bef108e37fcd551ecd5dfd9b1bc7771e3218692834b54af1cf25827b748efd98",
-    "003065CA": "94be4518f6ff3477ee376a31e79afc1a4f29d37db8e7cc597bd1167c77ceb220",
+    # Preserve original audio callbacks and sample conversion (003065CA,
+    # 0030780D), including guest register publication and memory access.
     # 003098B5 and 0030C891 intentionally stay on the translated path.
     "000367C0": "b893545be8927c2a35796b9db91d6f0f0c412172f50cccbec6148009d64c4439",
     "0030B61B": "31f755ea769ea78335fd4708b14c80f4db3d0ee60a3929bb829b26e0255fac9c",
@@ -22,7 +22,7 @@ AUDITED = {
 CHUNKS = {
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
     "002CD892": 86, "00307617": 89, "0030B61B": 89,
-    "0030B817": 89, "0030780D": 89, "003065CA": 89,
+    "0030B817": 89,
 }
 
 

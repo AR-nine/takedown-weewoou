@@ -156,7 +156,7 @@ The runtime passed 10,035 Cemu checks in 11 suites.
 
 The default and LAN builds retain five earlier hooks and 51 video entries. Alongside the two above,
 the port specializes audio routines `0030B61B` and `0030B817` and the
-race workload `000367C0`. Four additional routines are listed below.
+race workload `000367C0`. Run 539 studied the four routines below. The two audio entries returned to translated execution in run 544.
 The previously intercepted leaf routines `003098B5` and `0030C891`
 accounted for over 2.35 million calls combined in the sampled intervals.
 
@@ -173,7 +173,7 @@ with contraction disabled. Checked guest page pointers expire across
 calls. Unaligned and unmapped accesses retain the runtime fallback.
 
 In a private TD_CHECK build, run
-`python tools/check_audio.py path/to/single-run.log` to verify all seven
+`python tools/check_audio.py path/to/single-run.log` to verify the active
 generated kernels. The test records reads, compares writes and callback
 state, and checks the final registers byte for byte. An incomplete trace
 or mismatch fails the check. Only non-nested calls are sampled.
@@ -320,3 +320,27 @@ measurements do not isolate hook cost or predict physical Wii U speed.
 Run 543 had zero NV2A rejects, GX2 drops and render errors. Regression
 540 passed 10,111 checks in 11 suites. Both release packages use manual
 input with the profiler disabled.
+
+### Streaming audio fallback and contract
+
+The console log stopped at 241 SSL completions while AX kept accepting
+the combined mix. The port now leaves 003065CA and 0030780D in the
+original translation unit. This preserves the guest's callback, stack,
+rounding, sample stores and register semantics. Neither function directly
+publishes the APU's SSL completion count. The earlier Cemu run 543 with
+both hooks enabled reached 300 packets, so the hardware cause is unproven.
+
+For a private Cemu build, run
+`python tools/check_ssl.py <core>/src/xr_apu_mmio.c --emit <build>/probe.c`.
+Compile that file with the core include paths and flags, and link the
+object before the core archive in the test executable only. Run
+`python tools/check_ssl.py <single-run.log>` after at least 60 seconds
+of racing. Each rolling 30-second window must show packet completions,
+bank completions on stream 0x46 and nonzero contributions from that
+voice in mixer blocks accepted by AX. Other effects alone cannot pass.
+This measures activity, not track identity or gapless playback.
+
+In run 544 (531 race frames), SSL completions rose from 148 to 283,
+voice banks from 107 to 244 and active periods from 75,439 to 151,339.
+A plateau near 178 packets lasted about 26 reports before recovery.
+The probe is absent from both deployment packages.
