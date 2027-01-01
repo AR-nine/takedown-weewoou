@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with e7c20b3). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 755eaaf). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
@@ -10,7 +10,7 @@ Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repos
 
 ## SSL recovery and guest memory on Espresso
 
-Rebuild the port and runtime together with core `5804300` or later.
+Rebuild the port and runtime together with core `755eaaf` or later.
 The attached CPU context stores the RAM and protection-table bases.
 The DirectSound stop fixture sets up those same fields on its synthetic
 context. Keep the previous core and port binaries together if rolling back.
@@ -22,6 +22,24 @@ while the voice can advance. For a bad final segment in A, a ready B can
 supply the next samples as soon as AX accepts the mix. A rejected mix
 must leave the completion pending. The contract starts at cursor 33 with
 one A segment and seven B segments and checks the actual B samples.
+
+### EA Trax playback rate
+
+The port tags a live 44.1 kHz music producer on voice `0046`. The 48 kHz
+DJ intros share the handle and retain their own pitch. Two full banks of
+eight 2,048-frame packets hold about 743 ms of music. Actual bank lengths
+vary. Playback waits for both banks on startup, resume and recovery.
+Single-bank EOF tails drain normally. For uneven handoffs such as 16+1,
+the mixer can stage up to 64 KiB before returning a bank to the guest.
+If input still runs out, only the music voice fades to silence for the gap.
+
+In the LAN build, read `telemetry=td_tempo` over roughly five-second windows.
+`active_milli=1000` means 1.000× during playback. `wall_milli` uses elapsed
+monotonic time and includes gaps, pauses and partial windows at track
+boundaries. Both derive from actual source movement accepted by the mixer.
+They do not measure the analog output. Check `drains`, `prefill_periods`,
+`reserves` and `td_stream held` (private segments left) alongside AX underruns.
+The normal package uses the same audio path without the LAN counters.
 
 ### Compact RPX for Aroma
 
