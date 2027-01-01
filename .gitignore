@@ -72,3 +72,7 @@ wiiu_cache/
 !/src/native/td_particles.h
 !/src/native/graphics/
 !/src/native/graphics/gx2_renderer.c
+!/src/native/physics/
+!/src/native/physics/td_transform.h
+!/src/native/physics/td_ray.h
+!/src/native/physics/td_nearest.h

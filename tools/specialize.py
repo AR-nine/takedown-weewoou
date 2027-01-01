@@ -15,12 +15,16 @@ WMA = {
     "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
 }
 
-MATH = {"000116A0": "native/td_copy", "00013C60": "native/td_dot", "000340E0": "native/td_lerp",
+MATH = {"00013CA0": "native/physics/td_transform", "001B2230": "native/physics/td_ray", "001B24A0": "native/physics/td_nearest",
+        "000116A0": "native/td_copy", "00013C60": "native/td_dot", "000340E0": "native/td_lerp",
         "001D7040": "td_draw_state", "00011640": "td_normalize", "001B0FE0": "td_face_normal",
         "001AD5E0": "td_visibility", "001B0F00": "td_point", "001B1050": "td_triangle", "001B23F0": "td_planes",
         "001CF153": "td_matrix", "001B2940": "td_grid"}
 
 AUDITED = {
+    "00013CA0": "39234dc6ff278b9516b0c2e906d4af9320ae0214b2da6b0879a36e67feaa9224",
+    "001B2230": "0ca5f1443348122099e66c617eac8b23e68647d3c9fdd2e2628a8de083422b4f",
+    "001B24A0": "00b99543c7f5dbbb9c0ab1051ca02c75e3a2242e69f9185a0683f89e8741b551",
     "000116A0": "70bb47e0d95bb281c6bc67544d512f4ea001a07ffaf8150a68d975842838a23f",
     "00013C60": "b774ce9e59c4cb5afd1fafc84119b2a39cabaf99b4d50fae63fd95f9fefff917",
     "000340E0": "0745301646a84adcdeab1cf925bf9c0357063e8ffa32e6380f1d3724f8e6fbbc",
@@ -56,7 +60,8 @@ AUDITED = {
 CHUNKS = {
     "0017F7E0": 14, "001AFF70": 16,
     "0003FA20": 2,
-    **{va: {"000116A0": 0, "00013C60": 0, "000340E0": 2,
+    **{va: {"00013CA0": 0, "001B2230": 16, "001B24A0": 16,
+            "000116A0": 0, "00013C60": 0, "000340E0": 2,
             "001D7040": 19, "00011640": 0, "001CF153": 18, "001AD5E0": 15}.get(va, 16) for va in MATH},
     **{va: 89 for va in WMA},
     "0003A840": 2, "00044170": 3, "001C7710": 17,
