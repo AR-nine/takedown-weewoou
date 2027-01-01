@@ -1,6 +1,7 @@
 /* Cemu standalone test. Use synthetic bytes on a private test SD card. */
 #include "td_pcm_ahead.h"
 #include "td_assets.h"
+#include "xr_apu_port.h"
 #include "xr_mem2_pressure.h"
 #include <whb/proc.h>
 #include <whb/sdcard.h>
@@ -13,6 +14,34 @@ static uint8_t input[BYTES],head[BYTES],tail[BYTES];
 static PcmRecord table[PACKETS+1];
 static unsigned checks,failed,held,blocks;
 #define CHECK(x) do { checks++; if(!(x))failed++; } while(0)
+
+static void sfx_contract(void){
+    uint8_t block[72];
+    int16_t ref[128],got[129];
+    uint32_t seed=0x01234567u;
+    for(unsigned ch=1;ch<=2;ch++){
+        unsigned n=36*ch,frames=64*ch;
+        /* Sweep every possible index byte, random nibbles and predictor
+         * clipping in both directions. Verify the 65th frame is untouched. */
+        for(unsigned i=0;i<256;i++){
+            for(unsigned j=0;j<n;j++){
+                seed=1664525u*seed+1013904223u;
+                block[j]=(uint8_t)(seed>>24);
+            }
+            block[2]=(uint8_t)i;
+            if(ch==2)block[6]=(uint8_t)(255-i);
+            got[frames]=0x5678;
+            CHECK(xr_apu_decode_adpcm(block,n,ch,ref,frames)&&
+                  xr_port_decode_adpcm(block,n,ch,got,frames)&&
+                  !memcmp(got,ref,frames*sizeof(*ref))&&got[frames]==0x5678);
+        }
+        CHECK(!xr_port_decode_adpcm(block,n-1,ch,got,frames));
+        CHECK(!xr_port_decode_adpcm(block,n,ch,got,frames-1));
+    }
+    CHECK(!xr_port_decode_adpcm(NULL,36,1,got,64));
+    CHECK(!xr_port_decode_adpcm(block,36,1,NULL,64));
+    CHECK(!xr_port_decode_adpcm(block,72,3,got,128));
+}
 
 static void exercise(FILE *f) {
     CHECK(td_asf_interior(128,7303,7303,65536,UINT32_MAX)==7296);
@@ -110,6 +139,7 @@ int main(void){
     XrMem2Pressure p={0};
     held=xr_mem2_press(&p);
     CHECK(held==512);
+    sfx_contract();
     if(f){exercise(f);fclose(f);remove(path);}
     xr_mem2_release(&p);
     snprintf(path,sizeof path,"%s/td-pcm-queue.txt",sd);

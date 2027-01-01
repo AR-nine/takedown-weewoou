@@ -88,3 +88,5 @@ wiiu_cache/
 !/src/native/traffic/
 !/src/native/traffic/td_avoidance.h
 !/src/native/traffic/td_unit.h
+!/src/native/audio/
+!/src/native/audio/td_sfx.c
