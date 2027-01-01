@@ -6,6 +6,7 @@ extern bool wiiu_register_all_recomp_functions(XrIcallTable *);
 static bool register_port(const XrXbeImage *image, XrIcallTable *calls) {
     (void)image;
     td_cache_init();
+    td_install_textures();
     return wiiu_register_all_recomp_functions(calls);
 }
 

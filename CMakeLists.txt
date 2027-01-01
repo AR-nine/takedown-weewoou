@@ -92,7 +92,7 @@ string(REPLACE "-specs=${wut_share}/wut.specs" "-specs=${CMAKE_BINARY_DIR}/td.sp
     CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
 
 foreach(app takedown_weewoou takedown_lan)
-    add_executable(${app} src/entry.c src/td_assets.c src/game_hle_hooks.c $<TARGET_OBJECTS:port_guest>)
+    add_executable(${app} src/entry.c src/td_assets.c src/td_textures.c src/game_hle_hooks.c $<TARGET_OBJECTS:port_guest>)
     target_link_options(${app} PRIVATE "-Wl,-u,main" -Wl,--wrap=xr_telemetry_vfs)
     target_link_libraries(${app} PRIVATE "-Wl,--start-group" xr_default_entry ${runtime_libs} "-Wl,--end-group")
     wut_create_rpx(${app})

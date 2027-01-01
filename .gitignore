@@ -49,3 +49,6 @@ wiiu_cache/
 *.idx
 *.pcm
 *.rgba
+!/tools/prepare_textures.py
+!/src/td_textures.c
+!/tools/test_preparation.py

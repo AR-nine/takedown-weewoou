@@ -1,15 +1,17 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with aee6365). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with aa99737). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Optional SD cache
 
 Keep the original extracted disc in place. Use Python 3.10 or newer and
-an FFmpeg CLI with the XMV demuxer, WMV2 decoder and libx264 on the PC.
-From the port directory, prepare a separate folder on your PC.
+an FFmpeg CLI with XMV and ASF demuxers, WMV2 and WMAv2 decoders and libx264.
+From the port directory, run the following command before copying files
+to SD. Replace the first path with the folder containing your own
+`default.xbe`, `Data`, `Tracks` and `ovid` directories.
 
 ```powershell
-python tools/prepare_wiiu_assets.py ..\game --output ..\build-takedown\wiiu_cache --only video
+python tools/prepare_wiiu_assets.py ..\game --output ..\build-takedown\wiiu_cache
 ```
 
 Copy the resulting `wiiu_cache` folder to
@@ -32,6 +34,30 @@ slots). Cemu 2.6 run 651 decoded the intros and `_FEMain.xmv` via H264DEC.
 A corrupt test access unit in run 652 switched to WMV2 at packet 15.
 The console decoder still requires on-device verification.
 
+### Texture dictionaries
+
+The default command builds all three directories. Use `--only video`,
+`--only audio` or `--only textures` for a partial rebuild. The cache
+for this disc occupies 1,966,031,311 bytes. Leave room on the PC for
+temporary files. Wiiload transfers the program only. Copy the cache
+to the physical SD card separately and keep the original files in
+`sd:/wiiu/apps/takedown_weewoou/game/`. With the game stopped, remove
+or rename any cache subdirectory to disable that path.
+
+The texture tool accepts the Xbox dictionary layout found in
+`Frontend.txd` and `Global.txd`. It writes a sorted CRC32 index and
+256-byte aligned BC and RGBA8 data. The loader checks geometry and
+compares original BC bytes exactly before using a cached mip. The
+RGBA checksum protects against a mismatched blob or a short read.
+Unknown layouts, nonmatching sources and palette images keep their
+normal runtime path. The cache does not unpack other archive formats.
+
+A host comparison against the HAL decoder matched all 35,236,680
+RGBA bytes in 362 distinct levels (158 DXT1 and 204 DXT5). There
+were 370 levels before deduplication. The dictionaries contained no
+DXT3 data. Additional synthetic tests covered 128 cases per format,
+including DXT3.
+
 ### EA Trax PCM
 
 Use `--only audio` to rebuild the audio subdirectory. The two local
@@ -53,6 +79,43 @@ card, omit the audio directory to compare timing with WMAv2.
 Cemu run 653 read tracks 28 and 15 from the cache. In run 654 a
 corrupt second PCM block for track 39 switched back to WMAv2 and
 delivered another 12,288 stereo frames without signalling a decode error.
+
+### How to check a launch
+
+Search the SD log or the LAN receiver for `td_video_cache`,
+`td_pcm_cache` and `td_texture_cache`. An index open by itself does
+not prove a cache hit. The compressed-packet counters remain active
+because the guest still controls playback. `td_video_fallback` and
+`td_pcm_fallback` report when cached playback needs the software
+decoder. A missing or incompatible file can also start directly on
+`wmv2_open` or `wma_native`. The existing `xmv_ff_decode_us` field
+includes both decoder paths and copying the output planes.
+
+Cemu 2.6 run 656 passed 10,501 checks in 12 suites. The adapter
+contract exercised prepared mip data, a short mip, a missing mip and
+forced RGBA8 under a 512 MiB MEM2 reservation. The game test used
+normal memory limits. Wii U decoder compatibility, SD throughput
+and changes in Espresso frame time require a hardware run.
+
+In LAN run 655, Cemu presented 1,262 race frames in 238.697 seconds
+(5.29 FPS), including a particle event and an impact resume. It accepted
+206,270,654 NV2A commands during the whole session with no reject,
+render error, dropped frame or AX underrun. Cached music reached the
+final overlap on track 42 and then opened track 4. The 38 active audio
+windows delivered 8,664,224 AX frames at 1.000x with zero repeated
+prefill periods. The separate `check_ssl.py --tempo` test **failed** on
+six source drains. Five late SSL refills were reported. No continuous
+audio or hardware speedup is claimed.
+
+The Cemu test disc carried a shorter 640x480 `TrD_ENG.xmv` than the
+640x352 preparation source. The mismatch correctly used WMV2.
+With the whole cache disabled, release run 657 reached `Titles30.xmv`
+using WMV2 and WMAv2 with manual input. Both final packages reported
+`top10=off`. Only the LAN executable contains the autopilot.
+
+Run `python tools/test_preparation.py` to exercise the dictionary reader,
+aligned deduplication, channel conversion and invalid-bank rejection
+using synthetic data.
 
 ## Current controller behavior
 

@@ -160,6 +160,9 @@ def prepare(args):
     if not root.is_dir() or root == out:
         raise ValueError('Expected an extracted disc and a separate cache directory')
     ff = args.ffmpeg
+    if args.only in ('all', 'textures'):
+        from prepare_textures import prepare_textures
+        prepare_textures(root, out/'textures')
     if args.only in ('all', 'audio'):
         prepare_audio(ff, root, out/'audio')
     if args.only in ('all', 'video'):
@@ -186,7 +189,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('game', type=Path, help='Directory containing default.xbe')
     parser.add_argument('--output', type=Path, default=Path('wiiu_cache'))
-    parser.add_argument('--only', choices=['all', 'video', 'audio'], default='all')
+    parser.add_argument('--only', choices=['all', 'video', 'audio', 'textures'], default='all')
     parser.add_argument('--ffmpeg', default=shutil.which('ffmpeg') or 'ffmpeg')
     parser.add_argument('--jobs', type=int, choices=range(1, 9), default=2)
     prepare(parser.parse_args())
