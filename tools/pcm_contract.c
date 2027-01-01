@@ -15,6 +15,13 @@ static unsigned checks,failed,held,blocks;
 #define CHECK(x) do { checks++; if(!(x))failed++; } while(0)
 
 static void exercise(FILE *f) {
+    CHECK(td_asf_interior(128,7303,7303,65536,UINT32_MAX)==7296);
+    CHECK(td_asf_interior(0,256,1024,8192,UINT32_MAX)==128);
+    CHECK(td_asf_interior(8065,512,512,8192,UINT32_MAX)==0);
+    CHECK(td_asf_interior(8192,512,512,8192,8448)==256);
+    CHECK(td_asf_interior(0,512,512,0,UINT32_MAX)==0);
+    CHECK(td_asf_interior(UINT32_MAX-63,512,512,8192,UINT32_MAX)==0);
+    CHECK(td_asf_interior(0,512,128,8192,UINT32_MAX)==0);
     for(unsigned i=0;i<PACKETS;i++) {
         for(unsigned j=0;j<BYTES;j++)input[j]=(uint8_t)(i+j);
         table[i]=(PcmRecord){0,BYTES/4,td_crc32(input,BYTES)};
@@ -36,6 +43,35 @@ static void exercise(FILE *f) {
     CHECK(blocks>16 && blocks<PACKETS);
     CHECK(td_pcm_stop(a));
 
+    /* Drain pinned 64 KiB packets in the same 2,048-frame chunks as
+     * XMedia. Cross a full producer ring and switch back to the split
+     * copy path for the last packet of each group. */
+    rewind(f);
+    a=td_pcm_start(f,table,PACKETS+1);
+    CHECK(a!=NULL);
+    if(a) {
+        for(unsigned i=0;i<PACKETS;i++) {
+            memset(head,0,BYTES);
+            if(i%4==3) {
+                CHECK(td_pcm_take(a,i,head,BYTES,NULL));
+            } else {
+                const uint8_t *view=td_pcm_peek(a,i);
+                CHECK(view!=NULL);
+                if(!view)break;
+                CHECK(!td_pcm_peek(a,i+1)&&!td_pcm_take(a,i,head,BYTES,NULL));
+                for(unsigned j=0;j<BYTES;j+=8192)
+                    memcpy(head+j,view+j,8192);
+                CHECK(td_pcm_peek(a,i)==view);
+                td_pcm_release(a);
+                td_pcm_release(a); /* a repeated release cannot skip data */
+            }
+            for(unsigned j=0;j<BYTES;j++)input[j]=(uint8_t)(i+j);
+            CHECK(!memcmp(head,input,BYTES));
+        }
+        CHECK(!td_pcm_peek(a,PACKETS));
+        CHECK(td_pcm_stop(a));
+    }
+
     rewind(f);
     table[3].output^=1;
     a=td_pcm_start(f,table,PACKETS);
@@ -55,6 +91,7 @@ static void exercise(FILE *f) {
         for(unsigned i=0;i<400 && td_pcm_stats(a).ready<16;i++)
             OSSleepTicks(OSMillisecondsToTicks(5));
         CHECK(td_pcm_stats(a).ready==16);
+        CHECK(td_pcm_peek(a,0)!=NULL && td_pcm_stats(a).ready==16);
         CHECK(td_pcm_stop(a)); /* producer blocked on a full ring */
     }
     rewind(f);

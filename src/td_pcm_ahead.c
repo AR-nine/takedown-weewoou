@@ -21,6 +21,7 @@ struct TdPcmAhead {
     atomic_uint published,consumed;
     unsigned end[SLOTS]; /* exclusive packet number */
     unsigned next,offset,waits;
+    bool pinned;
 };
 
 static int fill(void *arg) {
@@ -103,10 +104,8 @@ TdPcmAhead *td_pcm_start(FILE *file,const PcmRecord *records,unsigned count) {
     return NULL;
 }
 
-bool td_pcm_take(TdPcmAhead *a,unsigned packet,uint8_t *head,unsigned bytes,uint8_t *tail) {
-    if(packet!=a->next||packet>=a->count)return false;
-    unsigned size=4*a->records[packet].frames;
-    if(bytes>size)return false;
+const uint8_t *td_pcm_peek(TdPcmAhead *a,unsigned packet) {
+    if(packet!=a->next||packet>=a->count)return NULL;
     unsigned block=atomic_load_explicit(&a->consumed,memory_order_relaxed);
     if(block==atomic_load_explicit(&a->published,memory_order_acquire)) {
         if(packet)++a->waits;
@@ -114,18 +113,34 @@ bool td_pcm_take(TdPcmAhead *a,unsigned packet,uint8_t *head,unsigned bytes,uint
          * have raced the empty observation above. */
         while(!atomic_load(&a->done) && block==atomic_load(&a->published))
             OSWaitEvent(&a->data);
-        if(block==atomic_load(&a->published))return false;
+        if(block==atomic_load(&a->published))return NULL;
     }
+    a->pinned=true;
+    return a->buffer+(block%SLOTS)*BLOCK+a->offset;
+}
+
+void td_pcm_release(TdPcmAhead *a) {
+    if(!a->pinned)return;
+    a->pinned=false;
+    unsigned block=atomic_load_explicit(&a->consumed,memory_order_relaxed);
     unsigned slot=block%SLOTS;
-    const uint8_t *p=a->buffer+slot*BLOCK+a->offset;
-    if(bytes)memcpy(head,p,bytes);
-    if(bytes<size)memcpy(tail,p+bytes,size-bytes);
-    a->offset+=size;
+    a->offset+=4*a->records[a->next].frames;
     if(++a->next==a->end[slot]) {
         a->offset=0;
         atomic_store_explicit(&a->consumed,block+1,memory_order_release);
         OSSignalEvent(&a->space);
     }
+}
+
+bool td_pcm_take(TdPcmAhead *a,unsigned packet,uint8_t *head,unsigned bytes,uint8_t *tail) {
+    if(packet!=a->next||packet>=a->count||a->pinned)return false;
+    unsigned size=4*a->records[packet].frames;
+    if(bytes>size||(bytes&&!head)||(bytes<size&&!tail))return false;
+    const uint8_t *p=td_pcm_peek(a,packet);
+    if(!p)return false;
+    if(bytes)memcpy(head,p,bytes);
+    if(bytes<size)memcpy(tail,p+bytes,size-bytes);
+    td_pcm_release(a);
     return true;
 }
 

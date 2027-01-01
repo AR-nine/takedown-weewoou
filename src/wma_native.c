@@ -22,6 +22,7 @@ struct TDWma {
     uint64_t ticks, frames;
     FILE *cache;
     TdPcmAhead *ahead;
+    const uint8_t *pinned;
     PcmIndex *index;
     uint8_t history[HISTORY][MUSIC_BLOCK];
     uint8_t scratch[15*2048*4];
@@ -37,6 +38,7 @@ static void close_pcm(TDWma *w) {
     w->cache=NULL;
     w->index=NULL;
     w->ahead=NULL;
+    w->pinned=NULL;
 }
 
 void td_wma_close(TDWma *w) {
@@ -166,7 +168,12 @@ static bool read_pcm(TDWma *w,const uint8_t *data,uint32_t hash){
     unsigned at=(w->read+w->count)&(FIFO-1);
     unsigned head=n<FIFO-at?n:FIFO-at;
     if(w->ahead) {
-        if(!td_pcm_take(w->ahead,w->packets,w->pcm+4*at,4*head,w->pcm))return false;
+        /* The production adapter feeds only when empty. The producer
+         * cannot reuse this block until the final guest read. */
+        if(n && !w->count) {
+            w->pinned=td_pcm_peek(w->ahead,w->packets);
+            if(!w->pinned)return false;
+        } else if(!td_pcm_take(w->ahead,w->packets,w->pcm+4*at,4*head,w->pcm))return false;
         if(!(w->packets%128)||!data) {
             TdPcmStats q=td_pcm_stats(w->ahead);
             xr_telemetry_note("telemetry=td_pcm_queue track=%u packet=%u blocks=%u ready=%u waits=%u",
@@ -192,6 +199,14 @@ static bool read_pcm(TDWma *w,const uint8_t *data,uint32_t hash){
 int td_wma_feed(TDWma *w,const uint8_t *data,unsigned length) {
     if (!w || (data?length!=(unsigned)w->ctx->block_align:length!=0)) return -1;
     uint64_t start=OSGetSystemTime();
+    /* Comparison builds and early drain may feed ahead of the consumer.
+     * Preserve their unread tail before advancing or closing the cache. */
+    if(w->pinned) {
+        memcpy(w->pcm,w->pinned,4*w->count);
+        w->read=0;
+        w->pinned=NULL;
+        td_pcm_release(w->ahead);
+    }
     uint32_t hash=0;
     if(length==MUSIC_BLOCK && (!w->packets||w->cache)){
         hash=td_crc32(data,length);
@@ -226,6 +241,16 @@ unsigned td_wma_available(TDWma *w) { return w?w->count:0; }
 unsigned td_wma_read(TDWma *w,uint8_t *le,unsigned frames) {
     if (!w || !le) return 0;
     unsigned n=frames<w->count?frames:w->count;
+    if(w->pinned) {
+        memcpy(le,w->pinned,4*n);
+        w->count-=n;
+        if(w->count)w->pinned+=4*n;
+        else {
+            w->pinned=NULL;
+            td_pcm_release(w->ahead);
+        }
+        return n;
+    }
     unsigned head=n<FIFO-w->read?n:FIFO-w->read;
     memcpy(le,w->pcm+w->read*4,head*4);
     if (head<n) memcpy(le+head*4,w->pcm,(n-head)*4);

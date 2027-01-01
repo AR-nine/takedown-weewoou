@@ -23,7 +23,8 @@ extern void td_original_00302EF3(void);
 #include <stdatomic.h>
 #include <coreinit/time.h>
 #include "wma_native.h"
-static atomic_uint decode_total_us, decode_blocks;
+#include "td_pcm_ahead.h"
+static atomic_uint decode_total_us, decode_blocks, next_total_us, pcm_out_us;
 /* The mixer only observes a token, never the decoder or guest RAM.
  * Reopening the same XMedia object creates a new source generation. */
 static atomic_uint next_source, live_source;
@@ -33,7 +34,7 @@ enum { TD_WMA_BLOCK=7431, TD_WMA_SLOTS=4 };
 typedef struct {
     atomic_uint id;
     TDWma *codec;
-    unsigned used, blocks, align, track, source;
+    unsigned used, blocks, align, track, source, fragments, callbacks;
     uint8_t bytes[TD_WMA_BLOCK];
     bool drained,failed;
 #ifdef TD_WMA_CHECK
@@ -96,7 +97,7 @@ static void td_music_new(CPUContext *_xr_cpu,uint32_t id) {
         m->codec=td_wma_open(rate,avg,align,2,34816,15);
         if(!m->codec){atomic_store(&m->id,0);return;}
         m->failed=m->drained=false;
-        m->used=m->blocks=m->source=0;
+        m->used=m->blocks=m->source=m->fragments=m->callbacks=0;
         /* Guest playlist entry selected by 001537C0, for diagnostics only. */
         const uint8_t *entry=td_music_ptr(_xr_cpu,0x4115e8u+0x554u,4,XR_ACCESS_READ);
         m->track=entry && align==TD_WMA_BLOCK?load32(entry):UINT32_MAX;
@@ -196,6 +197,37 @@ static void td_music_compare(TdMusic *m,const uint8_t *pcm,unsigned n) {
     }
 }
 #else
+/* 001CE290 advances the XMedia ring by the bytes requested. Combine
+ * complete, resident inner fragments into one contiguous read.
+ * Never ask its 128-byte wrap scratch for a larger fragment. Leave the
+ * first and last calls, special payloads, EOF and refills to XMedia. */
+static unsigned td_music_span(CPUContext *_xr_cpu,TdMusic *m,uint32_t id) {
+    if(!m->used || m->align!=TD_WMA_BLOCK || MEM_READ8(id+0x141) ||
+       MEM_READ32(id+0x150) || MEM_READ32(id+0xd4))return 0;
+    uint32_t reader=MEM_READ32(id+0xc4);
+    const uint8_t *r=td_music_ptr(_xr_cpu,reader,0x50,XR_ACCESS_READ);
+    if(!r || load32(r+4)!=1 || load32(r+0x48)!=0x001ce290u)return 0;
+    uint32_t ring=load32(r+0x4c), off=MEM_READ32(id+0xcc);
+    const uint8_t *q=td_music_ptr(_xr_cpu,ring,0x18,XR_ACCESS_READ);
+    if(!q || off!=load32(q) || !td_music_ptr(_xr_cpu,ring,0x14,XR_ACCESS_WRITE))return 0;
+    uint32_t pos=load32(q+8), available=load32(q+0x10), base=load32(q+0x14);
+    uint32_t left=MEM_READ32(id+0xd8);
+    if(pos>=0x40000 || available>0x40000 || available>UINT32_MAX-off ||
+       !base || base>UINT32_MAX-0x40000)return 0;
+    unsigned n=td_asf_interior(pos,left,m->align-m->used,0x40000,pos+available);
+    if(n<256)return 0;
+    const uint8_t *src=td_music_ptr(_xr_cpu,base+pos,n,XR_ACCESS_READ);
+    if(!src)return 0;
+    memcpy(m->bytes+m->used,src,n);
+    m->used+=n;
+    MEM_WRITE32(ring+8,(pos+n)&0x3ffff);
+    MEM_WRITE32(ring,off+n);
+    MEM_WRITE32(ring+0x10,available-n);
+    MEM_WRITE32(id+0xcc,off+n);
+    MEM_WRITE32(id+0xd8,left-n);
+    return n/128;
+}
+
 /* Do not replay a consumed callback. A malformed block ends this packet
  * with the normal guest error path instead of duplicating filesystem I/O. */
 static unsigned td_music_next(CPUContext *_xr_cpu,TdMusic *m,uint32_t id) {
@@ -231,6 +263,8 @@ static unsigned td_music_next(CPUContext *_xr_cpu,TdMusic *m,uint32_t id) {
             }
             if(g_eax){status=g_eax;break;}
         }
+        if(state==7 && MEM_READ32(id+0xd8)>128)
+            m->fragments+=td_music_span(_xr_cpu,m,id);
         MEM_WRITE32(id+0xc8,7);
         PUSH32(g_esp,scratch+8);
         PUSH32(g_esp,id);
@@ -238,11 +272,17 @@ static unsigned td_music_next(CPUContext *_xr_cpu,TdMusic *m,uint32_t id) {
         PUSH32(g_esp,scratch);
         PUSH32(g_esp,0x003029df);
         td_original_00302BC1();
+        m->callbacks++;
         unsigned count=MEM_READ32(scratch+4);
         if((g_eax!=0 && g_eax!=3) || !count || count>128 ||
            MEM_READ32(scratch)!=scratch+8 ||
            !td_music_append(m,td_music_ptr(_xr_cpu,scratch+8,count,XR_ACCESS_READ),count))break;
-        if(td_wma_available(m->codec)){status=0;break;}
+        if(td_wma_available(m->codec)){
+            if(m->align==TD_WMA_BLOCK && (m->blocks<=2 || !(m->blocks&63)))
+                xr_telemetry_note("telemetry=td_asf track=%u blocks=%u callbacks=%u batched=%u",
+                                  m->track,m->blocks,m->callbacks,m->fragments);
+            status=0;break;
+        }
     }
     g_esp=saved;
     g_esi=si;
@@ -333,7 +373,9 @@ void sub_0030297D(void) {
     uint32_t id=td_music_arg(_xr_cpu,4);
     TdMusic *m=td_find_music(id);
     if(m){
+        uint64_t start=OSGetSystemTime();
         g_eax=td_music_next(_xr_cpu,m,id);
+        atomic_fetch_add_explicit(&next_total_us,(unsigned)OSTicksToMicroseconds(OSGetSystemTime()-start),memory_order_relaxed);
         g_esp+=8;
         return;
     }
@@ -363,7 +405,9 @@ void sub_00302AFA(void) {
             td_music_end_source(m);
             m->failed=true;
         }
+        uint64_t start=OSGetSystemTime();
         unsigned got=m->failed?0:td_wma_read(m->codec,pcm,want);
+        atomic_fetch_add_explicit(&pcm_out_us,(unsigned)OSTicksToMicroseconds(OSGetSystemTime()-start),memory_order_relaxed);
         if(got)MEM_WRITE32(id+0x154,MEM_READ32(id+0x154)+got);
         g_eax=got;
         g_esp+=20;
@@ -386,9 +430,11 @@ uint32_t td_wma_generation(void) {
  * Read counters modulo 2^32, across all concurrent decoders. */
 void td_wma_progress(void) {
 #ifdef TD_NATIVE_WMA
-    xr_telemetry_note("telemetry=td_wma_cost packets=%u decode_total_us=%u",
+    xr_telemetry_note("telemetry=td_wma_cost packets=%u decode_total_us=%u next_total_us=%u pcm_out_us=%u",
         atomic_load_explicit(&decode_blocks,memory_order_relaxed),
-        atomic_load_explicit(&decode_total_us,memory_order_relaxed));
+        atomic_load_explicit(&decode_total_us,memory_order_relaxed),
+        atomic_load_explicit(&next_total_us,memory_order_relaxed),
+        atomic_load_explicit(&pcm_out_us,memory_order_relaxed));
 #endif
 }
 

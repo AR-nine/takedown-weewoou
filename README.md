@@ -114,8 +114,10 @@ delivered another 12,288 stereo frames without signalling a decode error.
 A background reader per cached track fills sixteen 256 KiB slots in
 MEM2. The first read covers just one packet to bound startup latency.
 The reader verifies each PCM checksum before publication. The guest
-checks the matching compressed packet and copies verified PCM into the
-existing FIFO. The consumer can wait at startup or on an empty queue.
+checks the matching compressed packet. With an empty output FIFO, the
+reader pins the published slot until the last guest read, avoiding a
+second full PCM copy. Feeding ahead preserves the unread tail. The
+consumer can wait at startup or on an empty queue.
 In `td_pcm_queue`, `ready` counts queued blocks and `waits` counts
 empty observations after the initial packet. The existing `pcm_read`
 time includes foreground work and waits, excluding background reads.
@@ -123,9 +125,26 @@ time includes foreground work and waits, excluding background reads.
 The allocator keeps a 16 MiB margin and falls back to synchronous
 PCM if the 4 MiB allocation or thread start fails. A short read or CRC
 failure uses the existing WMAv2 recovery. No audio cache rebuild is
-required. The standalone `td_pcm_contract` test passed 305 checks with
-512 MiB held in Cemu, including wraparound, split FIFO writes, truncated
-input, corruption and shutdown with all sixteen slots occupied.
+required. The standalone `td_pcm_contract` test passed 652 checks with
+512 MiB held in Cemu, including pinned reads, wraparound, split FIFO
+writes, ASF boundaries, corruption and shutdown with a full queue.
+
+For the 256 KiB XMedia ring handled by `001CE290`, the native adapter
+copies complete interior fragments in one span. It checks the guest
+mapping, available bytes and packet boundary first. The original
+callback still handles the first and last fragments, wraps and refills.
+The first two compressed blocks in a Cemu cache hit took four guest
+callbacks and 114 batched fragments, down from 118 callbacks.
+
+`td_wma_cost` reports cumulative microseconds. Subtract successive samples
+and divide by the change in presented frames. `next_total_us` includes
+packet assembly and `decode_total_us` (cache validation or WMAv2).
+`pcm_out_us` measures the final read into guest memory. Compare sections
+with similar geometry and traffic. In the Wii U capture ending at frame
+2379, the mean command count rose from 100k to 151k per frame across the
+music transition. At 100k–120k commands per frame, the observed gap was
+about 39 ms, with more vertices in the later sample. The final refill was
+acknowledged. The capture has no terminal error or shutdown record.
 
 ### How to check a launch
 
