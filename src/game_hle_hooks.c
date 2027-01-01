@@ -464,6 +464,28 @@ static void td_video_convert(CPUContext *_xr_cpu){
 #include "td_video.inc"
 #undef TD_VIDEO
 
+// Packed scratch vectors in the six-way race update. Each lane is a
+// little-endian guest word. Keep NaN payloads intact even for MOVAPS.
+static inline RecompXmm td_stack_load(CPUContext *c,TdPage *cache,uint32_t va) {
+    TdPage page=td_stream_page(c,cache,va);
+    unsigned off=va-page.base;
+    if (!page.ptr || (off&3u) || off>4096-16) return xr_xmm_load_ctx(c,va);
+    RecompXmm v;
+    for (unsigned i=0;i<4;i++) v.u[i]=load32(page.ptr+off+4*i);
+    return v;
+}
+static inline void td_stack_store(CPUContext *c,TdPage *cache,uint32_t va,RecompXmm v) {
+    TdPage page=td_stream_page(c,cache,va);
+    unsigned off=va-page.base;
+    if (!page.ptr || (off&3u) || off>4096-16) {
+        xr_xmm_store_ctx(c,va,v);
+        return;
+    }
+    for (unsigned i=0;i<4;i++) store32(page.ptr+off+4*i,v.u[i]);
+}
+#define TD_STACK_LOAD(a) td_stack_load(_xr_cpu,&span_t_esp,(a))
+#define TD_STACK_STORE(a,v) td_stack_store(_xr_cpu,&span_t_esp,(a),(v))
+
 #include "td_kernels.inc"
 #ifdef TD_CHECK
 #include "td_contract.h"

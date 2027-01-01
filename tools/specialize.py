@@ -6,12 +6,23 @@ import sys
 
 # Fingerprints exclude line ending differences and function declarations.
 AUDITED = {
+    "00034130": "04bee662f310910e70b1f85c770c0bd0c1383ea7137bc80259b1380a983d7452",
+    "001ADA40": "ad5621a1469c3966942680cd25da163ac54ba8dcee0758a9b0222824f8398268",
+    "0030780D": "bef108e37fcd551ecd5dfd9b1bc7771e3218692834b54af1cf25827b748efd98",
+    "003065CA": "94be4518f6ff3477ee376a31e79afc1a4f29d37db8e7cc597bd1167c77ceb220",
     # 003098B5 and 0030C891 intentionally stay on the translated path.
     "000367C0": "b893545be8927c2a35796b9db91d6f0f0c412172f50cccbec6148009d64c4439",
     "0030B61B": "31f755ea769ea78335fd4708b14c80f4db3d0ee60a3929bb829b26e0255fac9c",
     "0030B817": "a777687e1137dc9bc0a824db96c416c380ad345e770cce1e0c35d91063a6c991",
     "00307617": "bebe4d9eae91ab26087ba86a60f8e0e94e877adda38a901c2da548f9822f2199",
     "002CD892": "ddce0345ee768720cef5498d17696cddf2266a9ac384dcdcb2337bef19b7d58b",
+}
+
+
+CHUNKS = {
+    "00034130": 2, "000367C0": 2, "001ADA40": 15,
+    "002CD892": 86, "00307617": 89, "0030B61B": 89,
+    "0030B817": 89, "0030780D": 89, "003065CA": 89,
 }
 
 
@@ -29,6 +40,9 @@ def specialize(body, audit=False, reference=False, traffic=False):
     publish = "".join(f"g_{k}=t_{k};" for k in regs)
     reload = "".join(f"t_{k}=g_{k};" for k in regs)
     if regs:
+        # Indirect-call recovery uses the pre-push stack, not the last
+        # published context. Keep the snapshot in sync with the local ESP.
+        body = body.replace("_icall_esp = g_esp;", "_icall_esp = esp;")
         body = re.sub(r"\b("+"|".join(regs)+r")\b", r"t_\1", body)
     if not reference and re.search(r"MEM_(?:READ|WRITE)S?(?:16|32|F)\(ebp ", body):
         # One checked stack page for repeated aligned frame accesses.
@@ -52,13 +66,17 @@ def specialize(body, audit=False, reference=False, traffic=False):
             init += f"TdPage {slot}={{0}};\n"
             reload += f"{slot}=(TdPage){{0}};"
             body = re.sub(pat, rf"TD_STREAM_\1\2\3({slot},\4", body)
+    if traffic and "TdPage span_t_esp=" in init:
+        body = body.replace("XMM_MEM(t_esp + ", "TD_STACK_LOAD(t_esp + ")
+        body = body.replace("XMM_STORE(t_esp + ", "TD_STACK_STORE(t_esp + ")
+
     def edge(m):
         call = m[0]
         if audit:
-            target = "_icall_target" if "ICALL" in call else "0"
+            target = "_icall_target" if "ICALL" in call else "_jt" if "ITAIL" in call else "0"
             call = f"TD_EDGE({target}, {call[:-1]});"
         return "do {" + publish + call + reload + "} while (0);"
-    body = re.sub(r"(?:RECOMP_ABI_CALL|RECOMP_ICALL_SAFE_AT|xr_recomp_rep_(?:move|store))\([^;]+;", edge, body)
+    body = re.sub(r"(?:RECOMP_ABI_CALL|RECOMP_ICALL_SAFE_AT|RECOMP_ITAIL|xr_recomp_rep_(?:move|store))\([^;]+;", edge, body)
     body = body.replace("return;", "{"+publish+"return;}")
     return body.replace("XR_RECOMP_CONTEXT();", "XR_RECOMP_CONTEXT();\n"+init)
 
@@ -113,11 +131,13 @@ def main(src, out):
     includes = ['#include "recomp_funcs.h"\n']
     checks = []
     hooks = []
-    for chunk in (2, 86, 89):
+    if AUDITED.keys() != CHUNKS.keys():
+        raise ValueError("Missing HLE chunk mapping")
+    for chunk in sorted(set(CHUNKS.values())):
         name = f"recomp_{chunk:04}.c"
         unit = (src / name).read_text(encoding="utf-8")
         for va, expected in AUDITED.items():
-            if chunk != (2 if va == "000367C0" else 86 if va.startswith("002") else 89):
+            if chunk != CHUNKS[va]:
                 continue
             sig = "void sub_" + va + "(void)\n{\n"
             if unit.count(sig) != 1:
@@ -128,10 +148,10 @@ def main(src, out):
             unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
             if va in ("00307617", "002CD892"):
                 continue
-            includes.append("static void fast_" + va + "(void){\n" + specialize(body, traffic=chunk == 2) + "}\n")
+            includes.append("static void fast_" + va + "(void){\n" + specialize(body, traffic=chunk in (2, 15)) + "}\n")
             for tag in ("record", "reference"):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
-                              specialize(body, True, tag == "reference", traffic=chunk == 2) + "}\n")
+                              specialize(body, True, tag == "reference", traffic=chunk in (2, 15)) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")
         if chunk == 86:
             unit = video(unit, out)
