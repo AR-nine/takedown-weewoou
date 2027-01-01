@@ -1,6 +1,12 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 738343f). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 2f12c94). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## Current controller behavior
+
+- `takedown_weewoou.wuhb` uses physical controllers only.
+- `takedown_lan.wuhb` starts an unattended diagnostic drive. Leave the pads neutral when launching. Any button or either stick beyond a radial 10% dead zone on the GamePad or any of four Pro channels cancels automation on the next input scan for the rest of the process. Restart the app to rearm. The LAN receiver shows `td_pilot manual=1` on takeover.
+- The driver watches successful resource opens, pulses Start/A through skippable movies and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
 
 ## Build on Windows
 
@@ -210,7 +216,7 @@ Run 490 matched all eight sampled executions for each of `000367C0`,
 `0030B61B` and `0030B817`. For the race kernel the eighth comparison
 consumed all 13,129 recorded bytes. The two hand-written routines matched
 256 samples each. The input fixture and 512 MiB MEM2 reservation were
-limited to the test executable. The release and LAN packages use normal
+limited to the test executable. The release and LAN packages at that revision used normal
 controller input and disable Top-10 profiling.
 
 In a separate test build, defining `TD_CHECK` on the hooks replays the first 256 eligible calls for each of the two hand-written hooks through the translated routines. Each comparison covers the relevant general registers, published frame, MMX and XMM state, stack saves and written bytes. Check the log for `telemetry=hle_check` at samples 1 and 256 for both addresses and for any `equal=0` records. These are sampled checks, not an exhaustive proof. Neither package target enables test input, memory pressure or differential replay.
@@ -290,7 +296,7 @@ Four matched exactly. Across 3,194,880 YUV bytes, 453 differed by one
 level, matching the previous native decoder result. The independent
 RGB conversion check matched on all eight sampled frames.
 The final build passed 10,111 Cemu checks in 11 suites. Only the
-private fixture uses scripted input. Both distributed variants leave
+private fixture uses scripted input. At that revision both distributed variants left
 Top-10 profiling and automated input off.
 
 After the ident0.awd marker in crash1.rws, median texture time fell
@@ -318,13 +324,13 @@ respectively. CPU times are weighted by profile frame count. This pair
 showed a slowdown, with NV2A and texture times also increasing. The
 measurements do not isolate hook cost or predict physical Wii U speed.
 Run 543 had zero NV2A rejects, GX2 drops and render errors. Regression
-540 passed 10,111 checks in 11 suites. Both release packages use manual
+540 passed 10,111 checks in 11 suites. Both packages in that test used manual
 input with the profiler disabled.
 
 ### Streaming audio fallback and contract
 
 The console log stopped at 241 SSL completions while AX kept accepting
-the combined mix. The port now leaves 003065CA and 0030780D in the
+the combined mix. Run 549 left 003065CA and 0030780D in the
 original translation unit. This preserves the guest's callback, stack,
 rounding, sample stores and register semantics. Neither function directly
 publishes the APU's SSL completion count. The earlier Cemu run 543 with
@@ -399,3 +405,13 @@ also kept the mixer working through a previous long pause.
 ### Impact audio recovery
 
 The port accepts either populated bank for a previously playing, unlocked music voice after an impact and three advancing game updates. Use the matching core with transactional SSL alternate-bank selection. A never-played menu voice remains paused.
+
+### EA Trax and LAN validation
+
+Both local XWB v3 banks contain 22 ASF entries each. All 44 stream headers report format tag 0x0161 (WMA2), stereo, 44.1 kHz. The accelerated 0030780D synthesis and PCM output path uses direct checked pages and signed 32-bit rounding with the guest rounding mode. Exceptional inputs retain the x87 helper. The 003065CA callback path remains translated. This does not replace the entire WMA decoder or establish a sub-millisecond decode time.
+
+Core regression 550 passed 10,131 checks in 11 Cemu suites. LAN run 551 reached crash1.rws without host input. From the first ident0.awd heartbeat to the last, 539 presentations took 91.667 seconds (5.88 FPS). Weighted guest time was 76.17 ms. SSL packets advanced from 132 to 299 with ten late refills, one impact resume and zero AX underruns. NV2A accepted 107,903,851 methods without rejection. GX2 reported zero drops and render errors. These are emulator measurements with different input timing from earlier fixtures.
+
+Diagnostic run 552 passed all 58 rolling SSL windows. It did not exercise the particle kernel. Run 553 exercised all nine differential kernels (8/8 each), the single-bank resume predicate and synthetic takeover. A particle event at race frame 469 was followed by impact recovery. Nonzero voice 0046 periods rose from 121,021 to 143,501 after recovery. The strict test failed earlier in this run when the guest idled the voice for about 31 seconds (packets stayed at 134). Active-only verification passed 27 windows. Do not infer uninterrupted music or physical controller validation from this run.
+
+Use TD_CHECK on the hook source, TD_SSL_CHECK on the private mixer probe and TD_PILOT_CHECK on the private pilot to repeat the diagnostics. Validate logs with tools/check_audio.py and tools/check_ssl.py. The latter defaults to strict verification.

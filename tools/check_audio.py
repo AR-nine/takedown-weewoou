@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 
-KERNELS = {"0030B61B", "0030B817", "000367C0",
+KERNELS = {"0030780D", "0030B61B", "0030B817", "000367C0",
            "00034130", "001ADA40", "0003A840", "00044170", "001C7710"}
 
 

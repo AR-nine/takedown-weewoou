@@ -11,8 +11,8 @@ AUDITED = {
     "001C7710": "984ebe94bf65fc27ba7fb397cfb3c51f56524fe6c06db8bdc266a01bd50d6844",
     "00034130": "04bee662f310910e70b1f85c770c0bd0c1383ea7137bc80259b1380a983d7452",
     "001ADA40": "ad5621a1469c3966942680cd25da163ac54ba8dcee0758a9b0222824f8398268",
-    # Preserve original audio callbacks and sample conversion (003065CA,
-    # 0030780D), including guest register publication and memory access.
+    # Keep 003065CA callbacks on the original path.
+    "0030780D": "bef108e37fcd551ecd5dfd9b1bc7771e3218692834b54af1cf25827b748efd98",
     # 003098B5 and 0030C891 intentionally stay on the translated path.
     "000367C0": "b893545be8927c2a35796b9db91d6f0f0c412172f50cccbec6148009d64c4439",
     "0030B61B": "31f755ea769ea78335fd4708b14c80f4db3d0ee60a3929bb829b26e0255fac9c",
@@ -26,7 +26,7 @@ CHUNKS = {
     "0003A840": 2, "00044170": 3, "001C7710": 17,
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
     "002CD892": 86, "00307617": 89, "0030B61B": 89,
-    "0030B817": 89,
+    "0030B817": 89, "0030780D": 89,
 }
 
 
@@ -36,6 +36,9 @@ def emit(path, data):
 
 
 def specialize(body, audit=False, reference=False, traffic=False):
+    if not reference and "loc_0030780D:" in body:
+        body = body.replace("(int32_t)recomp_fist(fp_top(), g_fp_control_word, 32)",
+                            "td_pcm_round(fp_top(), g_fp_control_word)")
     # Cache live register values across loops. Keep x87 state in the runtime.
     # Publish and reload at every external edge, including REP helpers.
     regs = [] if reference else sorted(set(re.findall(

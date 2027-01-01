@@ -23,3 +23,5 @@
 !/tools/build-wmv.sh
 !/tools/check_ssl.py
 !/src/td_ssl_state.c
+!/src/td_pilot.c
+!/tools/pilot.cmake

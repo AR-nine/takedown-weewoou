@@ -151,6 +151,7 @@ static void td_compare(unsigned va,unsigned sample,TdRun record,TdRun reference)
 }
 
 #define TD_KERNEL(id) void sub_##id(void) { \
+    td_game_event(0x##id); \
     static atomic_uint samples; \
     if (atomic_load(&samples)<8 && !atomic_flag_test_and_set(&busy)) { \
         td_compare(0x##id,atomic_fetch_add(&samples,1)+1,record_##id,reference_##id); \

@@ -487,18 +487,37 @@ static inline void td_stack_store(CPUContext *c,TdPage *cache,uint32_t va,Recomp
 #define TD_STACK_LOAD(a) TD_VECTOR_LOAD(span_t_esp,a)
 #define TD_STACK_STORE(a,v) td_stack_store(_xr_cpu,&span_t_esp,(a),(v))
 
+// WMA synthesis rounds the staged float to a signed integer before
+// clipping. Espresso can truncate to a word directly, avoiding a 64-bit
+// conversion and floor for every channel. Keep x87 exceptional cases.
+static inline int32_t td_pcm_round(double x, uint16_t cw) {
+    if (!(x > -2147483647.0 && x < 2147483647.0))
+        return (int32_t)recomp_fist(x,cw,32);
+    int32_t i=(int32_t)x;
+    unsigned mode=(cw>>10)&3;
+    if (mode==3) return i;
+    double delta=x-(double)i;
+    if (mode==1) return i-(delta<0);
+    if (mode==2) return i+(delta>0);
+    double frac=__builtin_fabs(delta);
+    if (frac>0.5 || (frac==0.5 && (i&1))) i+=delta<0?-1:1;
+    return i;
+}
 #include "td_kernels.inc"
-#ifdef TD_CHECK
-#include "td_contract.h"
-#else
 // Separate an impact pause from a user pause. Publish no guest pointers.
 #include <stdatomic.h>
 static atomic_uint td_impacts, td_updates;
 unsigned td_impact_count(void) { return atomic_load_explicit(&td_impacts,memory_order_relaxed); }
 unsigned td_update_count(void) { return atomic_load_explicit(&td_updates,memory_order_relaxed); }
+static inline void td_game_event(unsigned id) {
+    if (id==0x00044170u) atomic_fetch_add_explicit(&td_impacts,1,memory_order_relaxed);
+    if (id==0x00034130u) atomic_fetch_add_explicit(&td_updates,1,memory_order_relaxed);
+}
+#ifdef TD_CHECK
+#include "td_contract.h"
+#else
 #define TD_KERNEL(id) void sub_##id(void) { \
-    if (0x##id == 0x00044170u) atomic_fetch_add_explicit(&td_impacts,1,memory_order_relaxed); \
-    if (0x##id == 0x00034130u) atomic_fetch_add_explicit(&td_updates,1,memory_order_relaxed); \
+    td_game_event(0x##id); \
     fast_##id(); \
 }
 #endif

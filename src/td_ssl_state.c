@@ -3,12 +3,28 @@
 #define xr_apu_clock td_runtime_clock
 #include "xr_apu_mmio.c"
 #undef xr_apu_clock
+#ifdef TD_SSL_CHECK
+#include <stdatomic.h>
+#endif
 
 extern unsigned td_impact_count(void);
 extern unsigned td_update_count(void);
 
+static bool td_can_resume(unsigned advancing,uint64_t age,bool locked,unsigned a,unsigned b) {
+    return advancing>=3 && age>=4500 && !locked && xr_ssl_ready(a,b);
+}
+
 bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     if (!td_runtime_clock(a, out)) return false;
+#ifdef TD_SSL_CHECK
+    static atomic_flag checked=ATOMIC_FLAG_INIT;
+    if (!atomic_flag_test_and_set(&checked)) {
+        bool pass=td_can_resume(3,4500,false,0,8) && td_can_resume(3,4500,false,1,0) &&
+            !td_can_resume(3,4500,true,0,8) && !td_can_resume(3,4500,false,0,0) &&
+            !td_can_resume(2,4500,false,0,8) && !td_can_resume(3,4499,false,8,0);
+        xr_telemetry_note("telemetry=td_resume_check pass=%u",(unsigned)pass);
+    }
+#endif
     static unsigned impacts, updates, advancing;
     static uint64_t flow, hit, last;
     static bool armed;
@@ -51,8 +67,7 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     if (armed) {
         if (paused && motion!=updates) ++advancing;
         else advancing=0;
-        if (advancing>=3 && now-hit>=4500 && !a->voice_lock[voice] &&
-            xr_ssl_ready(n0,n1)) {
+        if (td_can_resume(advancing,now-hit,a->voice_lock[voice],n0,n1)) {
             // Preserve bank ownership, notifier state, segment and phase.
             vs(a,va,NV_PAVS_VOICE_PAR_STATE,NV_PAVS_VOICE_PAR_STATE_PAUSED,0);
             resumed=true;
