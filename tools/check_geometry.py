@@ -1,0 +1,124 @@
+"""Check one local LAN build's unmodified Cemu main log. No game files needed."""
+import argparse
+import math
+from pathlib import Path
+import re
+import struct
+import sys
+
+TIMERS = ("guest_us", "nv2a_us", "vsh_interp_us", "vtx_unpack_us", "vtx_submit_us")
+REPLAY = {"000116a0", "00013c60", "000340e0", "00013ca0", "001b2230", "001b24a0"}
+
+
+def require(test, message):
+    if not test:
+        raise ValueError(message)
+
+
+def f32(value):
+    return struct.unpack(">f", bytes.fromhex(value))[0]
+
+
+def check(path, mode):
+    # Use a single, ordered local log. Missing UDP messages make a network
+    # capture unsuitable for asserting that every counter was reported.
+    groups = {"drive": [], "impact": [], "after": []}
+    seen = set()
+    samples = set()
+    last = {}
+    previous = None
+    start = None
+    boots = 0
+    with path.open(encoding="utf-8", errors="replace") as log:
+        for number, line in enumerate(log, 1):
+            require(not line.startswith("error="), f"runtime error at line {number}")
+            if not line.startswith("telemetry="):
+                continue
+            event, _, data = line[10:].partition(" ")
+            if event == "boot" and data.startswith("stage=main.enter"):
+                boots += 1
+            if event == "vfs_return" and "crash1.rws" in data.lower() and "status=00000000" in data:
+                seen.add("track")
+            if event in ("nv2a_walk_rejected", "nv2a_draw_rejected", "mem_fault"):
+                raise ValueError(f"{event} at line {number}")
+            if event not in ("td_pilot", "td_camera", "td_projection", "gx2_hd", "nv2a_worker",
+                             "gx2_direct", "gx2_stream80", "gx2_points", "gx2_skin", "td_stream",
+                             "runtime_progress", "heartbeat", "gx2_frames", "ax_output", "kernel_check"):
+                continue
+            v = dict(re.findall(r"(\w+)=([^\s]+)", data))
+            if event == "kernel_check":
+                require(mode == "replay" and v["result"] == "0", f"unexpected replay at {number}")
+                if v["sample"] == "8":
+                    samples.add(v["va"].lower())
+            if event == "td_pilot" and v.get("phase") == "6" and start is None:
+                start = int(v["presented"])
+            if event == "td_projection":
+                require(math.isclose(f32(v["aspect"]), 16/9, rel_tol=1e-5), "wrong lens aspect")
+                seen.add("projection")
+            if event == "td_camera":
+                ratio = f32(v["m11"]) / f32(v["m00"])
+                require(math.isclose(ratio, 16/9, rel_tol=1e-5), f"camera ratio {ratio}")
+                seen.add("camera")
+            if event == "gx2_hd" and v["color"] == v["depth"] == "1280x720":
+                seen.add("hd" + v["display"])
+            if event == "nv2a_worker" and v["core"] == "1" and v["slots"] == "3" and int(v["snapshots"]):
+                seen.add("worker")
+            if event == "gx2_direct" and start is not None and int(v["submitted"]):
+                seen.add("mesh")
+            if event == "gx2_stream80" and int(v["direct"]):
+                seen.add("arena")
+            if event == "gx2_points" and start is not None and int(v["count"]):
+                seen.add("points")
+            if event == "gx2_skin" and start is not None and v.get("mode") == "1":
+                seen.add("deformation")
+            if event == "runtime_progress":
+                require(v["top10"] == "off", "disable Top-10 for timing")
+            if event in ("td_stream", "runtime_progress", "gx2_frames", "ax_output", "heartbeat"):
+                last.update(v)
+            if event != "heartbeat" or start is None:
+                continue
+            row = {k: int(last[k]) for k in (*TIMERS, "elapsed_ms", "presented", "profile_frames", "impacts")}
+            if previous and previous["presented"] >= start + 300:
+                delta = row["impacts"] - previous["impacts"]
+                frames = row["presented"] - previous["presented"]
+                ms = row["elapsed_ms"] - previous["elapsed_ms"]
+                require(min(delta, frames, ms) >= 0, "non-monotonic counters")
+                phase = "impact" if delta else "after" if row["impacts"] else "drive"
+                groups[phase].append((frames, ms, row))
+            previous = row
+
+    require(boots == 1, "use one complete local boot log")
+    expected = {"camera", "projection", "hd0", "hd1", "track", "worker", "points"}
+    if mode != "baseline":
+        expected |= {"mesh", "deformation"}
+    if mode == "final":
+        expected.add("arena")
+    if mode == "replay":
+        require(REPLAY <= samples, f"missing samples {sorted(REPLAY - samples)}")
+    require(expected <= seen, f"missing events {sorted(expected - seen)}")
+    for key in ("nv2a_rejected", "pb_rejected", "render_errors", "dropped", "queue_overflow", "underruns"):
+        require(int(last[key]) == 0, f"{key}={last[key]}")
+    require(groups["impact"], "no impact interval after race frame 300")
+    print(f"{path.name}  presented={last['presented']}  accepted={last['nv2a_accepted']}  "
+          f"emitter_calls={last['impacts']}  replay={len(samples)}")
+    for name, rows in groups.items():
+        if not rows:
+            continue
+        frames = sum(r[0] for r in rows)
+        duration = sum(r[1] for r in rows)
+        weights = sum(r[2]["profile_frames"] for r in rows)
+        require(duration > 0 and weights > 0, f"empty {name} timing")
+        timers = [sum(r[2][key] * r[2]["profile_frames"] for r in rows) / weights for key in TIMERS]
+        print(f"{name}  frames={frames}  fps={1000*frames/duration:.2f}  " +
+              "  ".join(f"{key}={value:.0f}" for key, value in zip(TIMERS, timers)))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("log", type=Path)
+    cli.add_argument("--mode", choices=("final", "replay", "baseline"), default="final")
+    args = cli.parse_args()
+    try:
+        check(args.log, args.mode)
+    except (ValueError, KeyError, OSError, ZeroDivisionError, struct.error) as exc:
+        sys.exit(f"Invalid run: {exc}")

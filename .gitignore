@@ -76,3 +76,4 @@ wiiu_cache/
 !/src/native/physics/td_transform.h
 !/src/native/physics/td_ray.h
 !/src/native/physics/td_nearest.h
+!/tools/check_geometry.py

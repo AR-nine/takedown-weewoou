@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with c54b949). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 16c2105). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Optional SD cache
 
@@ -246,6 +246,91 @@ stub decoders passed 21 checks for alternate video selection, an
 unknown second packet and a resolution mismatch. Both final WUHBs
 omit the comparison probes and Top-10 timers.
 
+### Widescreen rendering and collision physics
+
+The game selects its own wide lens after device initialization. On a
+16:9 TV the main scene and scanout use 1280x720 color and depth. The
+game still addresses a 640x480 surface. The camera changes the horizontal
+field of view. The HAL keeps cube faces, bloom and other small targets at
+their guest dimensions. No extra cache preparation or SD changes are needed.
+
+Look for `td_projection aspect=3fe38e39`, `wide=1` in `td_camera` and the two
+`gx2_hd` reports. The camera projection recorded in Cemu had
+`m00=4000c20f` and `m11=4064e737`. Their ratio is 1.77778.
+`gx2_skin` identifies the deformation and effect shaders. The CPU
+blends the palette rows in guest order, then Latte transforms the mesh
+and computes the matching lighting and reflection outputs.
+
+| Entry | Native operation | Cemu replay |
+| --- | --- | --- |
+| 000116A0 | Overlap-safe four-word vector transfer | 8/8 |
+| 00013C60 | Four products and ordered XYZ dot | 8/8 |
+| 000340E0 | Four-component interpolation | 8/8 |
+| 00013CA0 | Affine position transform | 8/8 |
+| 001B2230 | Segment and triangle intersection | 8/8 |
+| 001B24A0 | Nearest contact in a packed collision cell | 8/8 |
+
+The replay build compared the native register, memory and call traces
+against the local translation on the same inputs. Paired Singles handles
+eligible arithmetic. The copy stays in integer lanes to preserve every
+bit. These are sampled comparisons, not a proof for all inputs.
+
+The point emitter scans birth times in groups of four. It skips only
+fully inactive groups with validated disjoint storage and executes the
+last group for the guest register tail. The capture showed 1,796 calls
+to the emitter over 449 frames, followed by an idle counter. The game
+still owns particle lifetimes and Impact Time.
+
+### Reproducing the geometry checks
+
+Build with native hooks enabled. For differential tests only, enable
+`TD_RACE_CHECK` on the LAN build. Use a separate local Cemu log per run
+and let the race pass a collision. Disable the replay flag for timing.
+Run the checker from the port root.
+
+```sh
+python tools/check_geometry.py replay.log --mode replay
+python tools/check_geometry.py xr-default-main.log
+```
+
+The check expects the full Cemu log, including the boot line, a successful
+`crash1.rws` open, both wide attachments, CPU1 snapshots and a point draw.
+It excludes the first 300 presentations after the drive phase starts.
+FPS uses the change in the presentation counter over elapsed time.
+Microsecond averages are weighted by `profile_frames`. An interval with
+an increasing emitter counter belongs to the impact group. A later
+interval with a constant counter belongs to the recovery group.
+
+### 720p Cemu results
+
+Runs 737 and 750 used the same 16:9 camera and 720p attachments. The
+baseline preceded the impact shaders, collision hooks and new submission
+path. The runs differ in trajectory and number of emitter intervals.
+These are Cemu observations. A fresh physical Wii U run is still needed.
+
+| Phase | Frames | FPS | Guest ms | NV2A ms | Interpreter ms | Unpack ms | Submit ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline drive | 169 | 8.35 | 39.62 | 64.46 | 3.67 | 18.49 | 27.27 |
+| Final drive | 176 | 9.15 | 37.48 | 55.25 | 0.61 | 17.30 | 23.31 |
+| Baseline impact | 358 | 6.47 | 63.82 | 82.91 | 18.31 | 15.77 | 31.64 |
+| Final impact | 585 | 7.45 | 58.29 | 68.91 | 2.19 | 24.65 | 25.76 |
+| Final recovery | 229 | 8.72 | 49.66 | 51.37 | 0.50 | 15.11 | 22.09 |
+
+Impact unpacking became more expensive. The CPU still prepares palette
+rows for the extended shader. Interpreter time during impacts remained
+above the 2 ms goal. The emitter count held at 1,796 between the two
+episodes and reached 2,272 during the second episode.
+
+The final LAN run presented 4,643 frames, including 1,272 race frames.
+Telemetry reported 198,983,470 accepted NV2A methods, at least 1,261,568
+direct submissions and at least 16,384 extended arena submissions.
+There were no rejected commands, render errors, dropped frames, queue
+overflows or AX underruns. The 16 Cemu suites passed 20,284 checks,
+including the 512 MiB MEM2 reservation and three RGBA8 mip chains.
+Both packages passed 25 section CRC checks each. Both disable Top-10
+and replay. Only the LAN package links the pilot. The retail package
+reached `Titles30.xmv` without injected input in a separate boot test.
+
 ### Native indexed renderer and vector math
 
 The game port now handles two parts of the path from the scene to GX2.
@@ -257,11 +342,17 @@ The game port now handles two parts of the path from the scene to GX2.
   refill and post-draw callbacks stay in order. A draw can fall back
   before any write on page, size, alignment or aliasing violations.
 
-The wire bytes remain Xbox-compatible. The runtime recognizes a whole
-draw on CPU1, remaps the indices in one pass and writes compatible
-vertices directly to the GX2 arena. Matrix and material changes still
-use the ordered device stream. This is the first stage of replacing
-the graphics backend. It retains the general NV2A executor.
+`001D7D10` routes eligible live geometry to
+`src/native/graphics/gx2_renderer.c`. A single record with inline U16
+indices replaces the BEGIN, index methods and END in the same FIFO
+reservation. CPU1 validates the record and gathers each unique vertex
+into the GX2 arena. Both 32-byte and 80-byte layouts are supported.
+The shared FIFO preserves the order of material changes, depth queries,
+callbacks and frame fences. Display lists and unsupported draws retain
+the Kelvin path. The log reports `gx2_direct` and `gx2_stream80`.
+`td_indexed_contract` exercises the two encodings, trailer bounds,
+register tails and the recording fallback for all supported strip sizes
+and eight starting alignments.
 
 `001B0FE0` computes the triangle cross product and calls the native
 in-place vector normalization routine `00011640`. The 4x4 product
