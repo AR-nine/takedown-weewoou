@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with b2ee1e5). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 113db7e). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
@@ -28,8 +28,13 @@ one A segment and seven B segments and checks the actual B samples.
 The port tags a live 44.1 kHz music producer on voice `0046`. The 48 kHz
 DJ intros share the handle and retain their own pitch. Two full banks of
 eight 2,048-frame packets hold about 743 ms of music. Actual bank lengths
-vary. Playback waits for both banks on startup, resume and recovery.
-Single-bank EOF tails drain normally. For uneven handoffs such as 16+1,
+vary. At startup, resume or recovery the first bank gives its partner
+up to 250 ms to arrive. The mixer then accepts a single ready bank
+at native pitch. This lets a producer that depends on the first completion
+queue its next packet. A track change gets a fresh deadline. AX retries
+keep the original one. EOF releases queued data immediately.
+
+For uneven handoffs such as 16+1,
 the mixer can stage up to 64 KiB before returning a bank to the guest.
 If input still runs out, only the music voice fades to silence for the gap.
 
@@ -41,12 +46,40 @@ They do not measure the analog output. Check `drains`, `prefill_periods`,
 `reserves` and `td_stream held` (private segments left) alongside AX underruns.
 The normal package uses the same audio path without the LAN counters.
 
+On the original console trace, track 30 stopped near frame 2630 with
+two segments in A, none in B and a stationary cursor. The new
+`single_bank_starts` field counts successful timed starts in each window.
+`telemetry=ssl_single_bank` records the first eight per registration with
+the bank counts and the configured wait threshold. Zero means that the
+fallback was unnecessary or has not yet delivered PCM.
+
 Check the latest launch in an appended receiver log from the port directory
 with `python tools/check_ssl.py ../build-takedown/lan-debug/xr-lan.log --tempo`.
 The check requires the track and race sound bank, at least 60 seconds of
 accepted 44.1 kHz music, the 147/160 source-to-AX ratio, consistent wall
-timing and zero music drains. It reports partial windows too. A track
+timing and zero music drains. Two silent windows in a row with at least
+1,500 prefill attempts each also fail the check, even if the drain counter
+has stopped. The check reports partial windows too. A track
 starting late in a window can have low wall throughput at normal pitch.
+
+### Bounded prefill verification
+
+Rebuild the runtime and the port together. Runtime `7663fcf` adds a field
+to `XrSslPlayback` and `113db7e` extends the tests. Cemu passed all 10,430
+checks across 12 suites including the adapter with 512 MiB reserved.
+The mixer fixture reproduced A=2/B=0 and A=0/B=2, rewrote the available
+bank, rejected the first eligible AX submission, then verified immediate
+retry, one notification and 3,840 output frames per 3,528 input frames.
+A separate case checked a new producer at the expired deadline and EOF
+before its first submission. The previous hardware trace fails the new
+stalled-prefill check. A new Wii U run is required for console confirmation.
+
+The LAN race script completed 1,266 race frames. The tempo check counted
+8,646,240 AX frames of music (180.13 seconds) across 38 active windows.
+All measured 1.000× while active, with two impact resumes, zero music
+drains and zero AX underruns. One late refill occurred during the DJ intro.
+Both banks arrived in time during this run (`single_bank_starts=0`).
+The one-bank timeout was exercised by the deterministic mixer tests.
 
 ### Cemu verification with runtime b2ee1e5
 
@@ -97,6 +130,7 @@ No fixed loader limit or hardware fix has been established.
 | Forced inline with `-O3` | 83,269,992 | 29,554,804 |
 | Earlier compact build with `-Os` | 23,711,348 | 11,368,484 |
 | Native-rate SSL and draw reuse | 23,713,028 | 11,369,892 |
+| Bounded SSL prefill | 23,713,632 | 11,369,780 |
 
 To isolate a launch failure, check the file length printed by Wiiload,
 the first screen, and the timestamp of the first new LAN log entry.

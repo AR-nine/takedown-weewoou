@@ -81,6 +81,7 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
             // Preserve bank ownership, notifier state, segment and phase.
             vs(a,va,NV_PAVS_VOICE_PAR_STATE,NV_PAVS_VOICE_PAR_STATE_PAUSED,0);
             a->streams[voice].primed=false;
+            a->pcm_rate[voice].prefill_owner=0;
             resumed=true;
             armed=false;
             flow=0;
@@ -98,7 +99,7 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     static XrSslPlayback base;
     XrSslPlayback total=a->pcm_rate[voice].total;
     uint64_t at=a->clock_last,elapsed=0,q=0,frames=0;
-    unsigned waits=0,drains=0,reserves=0;
+    unsigned waits=0,drains=0,reserves=0,single=0;
     if(!start_ns||at<start_ns||total.output_frames<base.output_frames||
        at-start_ns>=5000000000ull){
         if(start_ns&&at>=start_ns&&total.output_frames>=base.output_frames){
@@ -108,6 +109,7 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
             waits=total.prefill_periods-base.prefill_periods;
             drains=total.drains-base.drains;
             reserves=total.reserves-base.reserves;
+            single=total.single_bank_starts-base.single_bank_starts;
         }
         base=total;
         start_ns=at;
@@ -121,9 +123,9 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
         unsigned wall=(unsigned)(consumed*1e12/(44100.0*elapsed)+0.5);
         unsigned ratio=frames?(unsigned)(consumed*48000000.0/(44100.0*frames)+0.5):0;
         xr_telemetry_note("telemetry=td_tempo voice=0046 hz=44100 source_frames=%u ax_frames=%u "
-                          "wall_ms=%u wall_milli=%u active_milli=%u prefill_periods=%u drains=%u reserves=%u",
+                          "wall_ms=%u wall_milli=%u active_milli=%u prefill_periods=%u drains=%u reserves=%u single_bank_starts=%u",
                           (unsigned)(q>>16),(unsigned)frames,(unsigned)(elapsed/1000000),
-                          wall,ratio,waits,drains,reserves);
+                          wall,ratio,waits,drains,reserves,single);
     }
     extern void td_wma_progress(void);
     td_wma_progress();

@@ -164,7 +164,8 @@ def latest_launch(path):
 def verify_tempo(lines):
     """Check one uninstrumented LAN race, including partial five-second windows."""
     track = race = False
-    output = windows = drains = reserves = 0
+    output = windows = drains = reserves = single = 0
+    silent_prefills = 0
     wall = []
     for line in lines:
         if line.startswith(("telemetry=vfs_return ", "telemetry=heartbeat ")) and "status=00000000" in line:
@@ -189,6 +190,16 @@ def verify_tempo(lines):
         estimated = src * 1000000 / (44100 * sample["wall_ms"])
         if abs(estimated - sample["wall_milli"]) > 1:
             raise ValueError(f"Inconsistent wall clock: {line}")
+        # Disabled or paused voices legitimately emit zero frames. A full
+        # second of prefill attempts in each of two silent windows means
+        # a producer is still waiting, even if drains has stopped changing.
+        if not ax and sample.get("prefill_periods", 0) >= 1500:
+            silent_prefills += 1
+            if silent_prefills >= 2:
+                raise ValueError("Voice 0046 stuck waiting for a second SSL bank")
+        else:
+            silent_prefills = 0
+        single += sample.get("single_bank_starts", 0)
         output += ax
         drains += sample["drains"]
         reserves += sample.get("reserves", 0)
@@ -197,7 +208,8 @@ def verify_tempo(lines):
             wall.append(sample["wall_milli"])
     if wall:
         print(f"voice=0046 windows={windows} ax_frames={output} active_milli=1000 "
-              f"wall_milli={min(wall)}..{max(wall)} drains={drains} reserves={reserves}")
+              f"wall_milli={min(wall)}..{max(wall)} drains={drains} reserves={reserves} "
+              f"single_bank_starts={single}")
     if output < 60 * 48000:
         raise ValueError("Need 60 seconds of accepted music from one crash1.rws LAN run")
     if drains:
