@@ -6,13 +6,58 @@ import unittest
 import zlib
 
 from prepare_textures import BC1, BC2, BC3, decode_bc, prepare_textures, texture_levels
-from prepare_wiiu_assets import asset_id, music_tracks
+from prepare_wiiu_assets import asset_id, checked_timeline, movie_files, music_tracks, video_variants
 
 
 class TestPreparation(unittest.TestCase):
     def test_keys(self):
         self.assertEqual(asset_id('Menu.xmv'), asset_id('MENU.XMV'))
         self.assertNotEqual(asset_id('Menu.xmv'), asset_id('Menu2.xmv'))
+        self.assertEqual(asset_id('TrD_ENG.xmv'), '89b17dbb')
+
+    def test_nested_movie_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = [root/'ovid/TrD_ENG.xmv', root/'extras/intro/TrD_ENG.XmV']
+            for path in files:
+                path.parent.mkdir(parents=True)
+                path.touch()
+            (root/'ovid/other.xmv.bak').touch()
+            self.assertEqual(movie_files(root), sorted(files))
+
+    def test_movie_variants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def write_pair(key, height, second, third):
+                raw = b'firstlast'
+                records = [(1508, 0x350e15d7, 5, zlib.crc32(raw[:5])),
+                           (8, second, 0, 0),  # repeated picture
+                           (36, third, 4, zlib.crc32(raw[5:]))]
+                idx = struct.pack('>4sIII', b'TDV1', 640, height, len(records))
+                idx += b''.join(struct.pack('>4I', *entry) for entry in records)
+                (root/(key+'.264')).write_bytes(raw)
+                (root/(key+'.idx')).write_bytes(idx+struct.pack('>I', zlib.crc32(idx)))
+
+            write_pair('00000001', 480, 1, 3)
+            write_pair('00000002', 480, 2, 3)
+            write_pair('00000003', 352, 1, 3)
+            self.assertEqual(video_variants(root), 3)
+            body = (root/'variants.bin').read_bytes()
+            self.assertEqual(struct.unpack_from('>4sII', body),
+                             (b'TDV2', 3, zlib.crc32(body[12:])))
+            self.assertEqual(list(struct.iter_unpack('>7I', body[12:])), [
+                (640, 352, 1508, 0x350e15d7, 8, 1, 3),
+                (640, 480, 1508, 0x350e15d7, 8, 1, 1),
+                (640, 480, 1508, 0x350e15d7, 8, 2, 2)])
+            # A shared pair of packets with divergent tails cannot identify a movie.
+            write_pair('00000004', 480, 1, 4)
+            self.assertEqual(video_variants(root), 2)
+            (root/'00000002.264').write_bytes(b'firstlost')
+            self.assertIsNone(checked_timeline(root, '00000002'))
+            self.assertEqual(video_variants(root), 1)
+            (root/'00000003.idx').write_bytes(b'TDV1')
+            self.assertEqual(video_variants(root), 0)
 
     def test_bc(self):
         red = struct.pack('<HHI', 0xf800, 0x001f, 0)

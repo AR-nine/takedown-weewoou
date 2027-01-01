@@ -28,6 +28,63 @@ def asset_id(name):
     return f'{h:08x}'
 
 
+def movie_files(root):
+    return sorted(p for p in root.rglob('*') if p.is_file() and p.suffix.lower() == '.xmv')
+
+
+def checked_timeline(out, key):
+    """Only index complete TDV1 pairs. The source CRC is checked again in game."""
+    idx, raw = out / (key + '.idx'), out / (key + '.264')
+    if not idx.is_file() or not raw.is_file() or not 36 <= idx.stat().st_size <= 65536*16+20:
+        return None
+    data = idx.read_bytes()
+    magic, w, h, count = struct.unpack_from('>4sIII', data)
+    if (magic != b'TDV1' or not count or count*16+20 != len(data)
+            or zlib.crc32(data[:-4]) != int.from_bytes(data[-4:], 'big')):
+        return None
+    packets = []
+    with raw.open('rb') as stream:
+        for size, source, length, crc in struct.iter_unpack('>4I', data[16:-4]):
+            if (not size or size % 4 or size > 0x80000 or length > 2*1024*1024
+                    or (not length and not packets)):
+                return None
+            au = stream.read(length)
+            if len(au) != length or zlib.crc32(au) != crc:
+                return None
+            packets.append((size, source))
+        if stream.read(1):
+            return None
+    return w, h, packets
+
+
+def video_variants(out):
+    # Intros can share a black I picture. Never guess between two different
+    # timelines with identical first *two* packet signatures.
+    unique = {}
+    for path in sorted(out.glob('*.idx')):
+        if not re.fullmatch('[0-9a-f]{8}', path.stem):
+            continue
+        timeline = checked_timeline(out, path.stem)
+        if not timeline or len(timeline[2]) < 2:
+            continue
+        w, h, packets = timeline
+        signature = (w, h, *packets[0], *packets[1])
+        if signature not in unique:
+            unique[signature] = (path.stem, packets)
+        elif unique[signature] and unique[signature][1] != packets:
+            unique[signature] = None
+    records = [struct.pack('>7I', *sig, int(value[0], 16))
+               for sig, value in sorted(unique.items()) if value]
+    if len(records) > 4096:
+        raise ValueError('Too many alternative video signatures')
+    body = b''.join(records)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        path = Path(tmp) / 'variants.bin'
+        path.write_bytes(struct.pack('>4sII', b'TDV2', len(records), zlib.crc32(body)) + body)
+        publish(path, out / path.name)
+    return len(records)
+
+
 def video(ff, src, out):
     # Guest packets include skipped WMV2 P pictures. Retain their place in
     # the timeline even when the decoder returns no new presentation.
@@ -42,6 +99,18 @@ def video(ff, src, out):
     if not packets or len(packets) > 65536:
         raise ValueError('Invalid packet count')
     key = asset_id(src.name)
+    signature = (width, height, [(size, crc) for _, size, crc in packets])
+    previous = checked_timeline(out, key)
+    if previous and previous != signature:
+        # Preserve the first valid pair if the user also prepares a second
+        # disc with different content under the same filename.
+        fingerprint = b''.join(struct.pack('>II', *entry) for entry in signature[2])
+        key = f'{zlib.crc32(fingerprint, int(key, 16)):08x}'
+        previous = checked_timeline(out, key)
+        if previous and previous != signature:
+            raise ValueError('Video variant key collision')
+    if previous == signature:
+        return f'{src.name} -> {key}.264 verified packets={len(packets)}'
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         raw = Path(tmp) / 'movie.264'
         encoded = run(cmd + [
@@ -166,13 +235,21 @@ def prepare(args):
     if args.only in ('all', 'audio'):
         prepare_audio(ff, root, out/'audio')
     if args.only in ('all', 'video'):
-        files = sorted(p for p in root.rglob('*') if p.suffix.lower() == '.xmv')
-        if not files or len({asset_id(p.name) for p in files}) != len(files):
-            raise ValueError('Missing videos or duplicate video keys')
+        files = movie_files(root)
+        if not files:
+            raise ValueError('Missing videos')
         dest = out / 'video'
         dest.mkdir(parents=True, exist_ok=True)
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            work = {pool.submit(video, ff, path, dest): path for path in files}
+            # Serialize basename collisions. Distinct keys can be encoded in parallel.
+            primary, extra = {}, []
+            for path in files:
+                key = asset_id(path.name)
+                if key in primary:
+                    extra.append(path)
+                else:
+                    primary[key] = path
+            work = {pool.submit(video, ff, path, dest): path for path in primary.values()}
             failed = []
             for result in concurrent.futures.as_completed(work):
                 try:
@@ -182,7 +259,9 @@ def prepare(args):
                     failed.append(work[result])
             if failed:
                 raise SystemExit(f'{len(failed)} video failures')
-        print(f'Validated {len(files)} video timelines')
+        for path in extra:
+            print(video(ff, path, dest), flush=True)
+        print(f'Validated {len(files)} video timelines, {video_variants(dest)} unique signatures')
 
 
 if __name__ == '__main__':

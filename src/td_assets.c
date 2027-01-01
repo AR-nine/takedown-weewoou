@@ -36,8 +36,9 @@ void __real_xr_telemetry_vfs(bool,unsigned,const char *,uint32_t);
 void __wrap_xr_telemetry_vfs(bool returned,unsigned ordinal,const char *path,uint32_t status) {
     __real_xr_telemetry_vfs(returned,ordinal,path,status);
     if(!returned||status||!path)return;
-    const char *name=strrchr(path,'\\');
-    name=name?name+1:path;
+    const char *name=path;
+    for(const char *p=path;*p;p++)
+        if(*p=='\\'||*p=='/')name=p+1;
     const char *ext=strrchr(name,'.');
     if(ext&&!strcasecmp(ext,".xmv")){
         unsigned key=2166136261u;

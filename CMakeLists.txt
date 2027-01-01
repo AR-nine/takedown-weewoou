@@ -48,7 +48,7 @@ if(TD_HLE AND EXISTS "${TD_FFMPEG_DIR}/libwmv.a")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TD_FFMPEG_DIR}/config.h")
     endif()
     if(wma)
-        target_sources(port_guest PRIVATE src/wma_native.c)
+        target_sources(port_guest PRIVATE src/wma_native.c src/td_pcm_ahead.c)
         set_source_files_properties(src/wma_native.c PROPERTIES
             INCLUDE_DIRECTORIES "${TD_FFMPEG_DIR}"
             COMPILE_OPTIONS "-O3;-mtune=750;-fno-fast-math;-ffp-contract=off")
@@ -154,3 +154,8 @@ target_include_directories(td_h264_contract PRIVATE src)
 target_link_libraries(td_h264_contract PRIVATE xboxrecomp_wiiu_core)
 target_link_options(td_h264_contract PRIVATE -Wl,--wrap=OSDynLoad_FindExport -Wl,--wrap=xr_telemetry_note)
 wut_create_rpx(td_h264_contract)
+
+add_executable(td_pcm_contract EXCLUDE_FROM_ALL tools/pcm_contract.c src/td_pcm_ahead.c src/td_assets.c)
+target_include_directories(td_pcm_contract PRIVATE src "${XR_ROOT}/wiiu-hal/tests")
+target_link_libraries(td_pcm_contract PRIVATE "-Wl,--start-group" xboxrecomp_wiiu_core wiiu_hal_lab "-Wl,--end-group")
+wut_create_rpx(td_pcm_contract)

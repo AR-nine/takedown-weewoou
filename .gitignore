@@ -37,6 +37,9 @@
 !/tools/check_wma.py
 !/tools/stop_contract.c
 !/tools/h264_contract.c
+!/tools/pcm_contract.c
+!/src/td_pcm_ahead.c
+!/src/td_pcm_ahead.h
 
 !/tools/prepare_wiiu_assets.py
 !/src/td_assets.c

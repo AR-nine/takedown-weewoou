@@ -19,6 +19,25 @@ Copy the resulting `wiiu_cache` folder to
 executable is outside PATH. Keep the files private. Rerun the tool after
 changing the disc or cache format. The script never writes to the XMV.
 
+To update video alone, run the following command. It finds XMV files
+recursively, verifies complete cached pairs, and only encodes missing or
+changed content. Copy the updated `video` directory including
+`variants.bin` into the existing SD cache. Wiiload sends only the app.
+
+```powershell
+python tools/prepare_wiiu_assets.py ..\game --only video --output ..\build-takedown\wiiu_cache
+```
+
+The default key remains the case-insensitive basename hash. Different
+films with the same basename retain separate pairs. If the default pair
+does not match, the runtime can start on WMV2 and use geometry and two
+packet lengths and CRCs to identify a unique alternate pair. Each packet
+is still checked. Ambiguous or unknown versions continue on WMV2.
+The local check found 109 complete timelines and 96 unambiguous signatures.
+`TrD_ENG.xmv` on this disc is 640x352, key `89b17dbb`, with 3,708 slots.
+A 640x480 disc variant needs its own matching source in the preparation
+step. Reusing a 640x352 file for that variant would be unsafe.
+
 The video directory holds Annex B Baseline Level 3.1 streams with a
 single reference and no B pictures. Each index maps original WMV2 packet
 lengths and CRCs to access units, including repeated presentations.
@@ -43,7 +62,9 @@ Build the separate `td_h264_contract` target and run its RPX in Cemu.
 `sd:/td-h264-order.txt` reports the traced export order and the number of
 failures. Cemu passed 68/68 checks, including two successful starts and
 injected failures at output setup, Open and Begin. Verification of the
-new call order on physical Cafe OS is still pending.
+new call order on physical Cafe OS succeeded for the three intro clips
+and two starts of the menu video. Run 672 in Cemu also opened
+`TrD_ENG.xmv` through H264DEC on the local 640x352 source.
 
 ### Texture dictionaries
 
@@ -90,6 +111,24 @@ card, omit the audio directory to compare timing with WMAv2.
 Cemu run 653 read tracks 28 and 15 from the cache. In run 654 a
 corrupt second PCM block for track 39 switched back to WMAv2 and
 delivered another 12,288 stereo frames without signalling a decode error.
+
+### PCM read-ahead
+
+A background reader per cached track fills sixteen 256 KiB slots in
+MEM2. The first read covers just one packet to bound startup latency.
+The reader verifies each PCM checksum before publication. The guest
+checks the matching compressed packet and copies verified PCM into the
+existing FIFO. The consumer can wait at startup or on an empty queue.
+In `td_pcm_queue`, `ready` counts queued blocks and `waits` counts
+empty observations after the initial packet. The existing `pcm_read`
+time includes foreground work and waits, excluding background reads.
+
+The allocator keeps a 16 MiB margin and falls back to synchronous
+PCM if the 4 MiB allocation or thread start fails. A short read or CRC
+failure uses the existing WMAv2 recovery. No audio cache rebuild is
+required. The standalone `td_pcm_contract` test passed 305 checks with
+512 MiB held in Cemu, including wraparound, split FIFO writes, truncated
+input, corruption and shutdown with all sixteen slots occupied.
 
 ### How to check a launch
 

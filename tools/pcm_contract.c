@@ -1,0 +1,87 @@
+/* Cemu standalone test. Use synthetic bytes on a private test SD card. */
+#include "td_pcm_ahead.h"
+#include "td_assets.h"
+#include "xr_mem2_pressure.h"
+#include <whb/proc.h>
+#include <whb/sdcard.h>
+#include <coreinit/time.h>
+#include <coreinit/thread.h>
+#include <string.h>
+
+enum { PACKETS=96, BYTES=65536 };
+static uint8_t input[BYTES],head[BYTES],tail[BYTES];
+static PcmRecord table[PACKETS+1];
+static unsigned checks,failed,held,blocks;
+#define CHECK(x) do { checks++; if(!(x))failed++; } while(0)
+
+static void exercise(FILE *f) {
+    for(unsigned i=0;i<PACKETS;i++) {
+        for(unsigned j=0;j<BYTES;j++)input[j]=(uint8_t)(i+j);
+        table[i]=(PcmRecord){0,BYTES/4,td_crc32(input,BYTES)};
+        CHECK(fwrite(input,1,BYTES,f)==BYTES);
+    }
+    table[PACKETS]=table[0]; /* missing last packet */
+    rewind(f);
+    TdPcmAhead *a=td_pcm_start(f,table,PACKETS+1);
+    CHECK(a!=NULL);
+    if(!a)return;
+    for(unsigned i=0;i<PACKETS;i++) {
+        unsigned cut=(i%5)*(BYTES/4);
+        CHECK(td_pcm_take(a,i,head,cut,tail));
+        for(unsigned j=0;j<BYTES;j++)input[j]=(uint8_t)(i+j);
+        CHECK(!memcmp(head,input,cut)&&!memcmp(tail,input+cut,BYTES-cut));
+    }
+    CHECK(!td_pcm_take(a,PACKETS,head,BYTES,NULL));
+    blocks=td_pcm_stats(a).blocks;
+    CHECK(blocks>16 && blocks<PACKETS);
+    CHECK(td_pcm_stop(a));
+
+    rewind(f);
+    table[3].output^=1;
+    a=td_pcm_start(f,table,PACKETS);
+    CHECK(a!=NULL);
+    if(a){
+        CHECK(!td_pcm_take(a,1,head,BYTES,NULL));
+        for(unsigned i=0;i<3;i++)CHECK(td_pcm_take(a,i,head,BYTES,NULL));
+        memset(head,0x55,BYTES);
+        CHECK(!td_pcm_take(a,3,head,BYTES,NULL)&&head[0]==0x55);
+        CHECK(td_pcm_stop(a));
+    }
+    table[3].output^=1;
+    rewind(f);
+    a=td_pcm_start(f,table,PACKETS);
+    CHECK(a!=NULL);
+    if(a){
+        for(unsigned i=0;i<400 && td_pcm_stats(a).ready<16;i++)
+            OSSleepTicks(OSMillisecondsToTicks(5));
+        CHECK(td_pcm_stats(a).ready==16);
+        CHECK(td_pcm_stop(a)); /* producer blocked on a full ring */
+    }
+    rewind(f);
+    table[0].frames=0xffffffffu;
+    CHECK(!td_pcm_start(f,table,PACKETS)&&ftell(f)==0);
+}
+int main(void){
+    WHBProcInit();
+    td_cache_init();
+    if(!WHBMountSdCard())return 1;
+    char path[256];
+    const char *sd=WHBGetSdCardMountPath();
+    snprintf(path,sizeof path,"%s/td-pcm-%llx.tmp",sd,(unsigned long long)OSGetSystemTime());
+    FILE *f=fopen(path,"w+b");
+    CHECK(f!=NULL);
+    XrMem2Pressure p={0};
+    held=xr_mem2_press(&p);
+    CHECK(held==512);
+    if(f){exercise(f);fclose(f);remove(path);}
+    xr_mem2_release(&p);
+    snprintf(path,sizeof path,"%s/td-pcm-queue.txt",sd);
+    FILE *out=fopen(path,"w");
+    if(out){
+        fprintf(out,"mem2_held_mib=%u\nblocks=%u\nchecks=%u\nfail=%u\n",held,blocks,checks,failed);
+        fclose(out);
+    }
+    WHBUnmountSdCard();
+    WHBProcShutdown();
+    return failed!=0;
+}
