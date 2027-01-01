@@ -85,3 +85,6 @@ wiiu_cache/
 !/src/native/physics/td_torque.h
 !/src/native/physics/td_bounds.h
 !/src/native/physics/td_impulse.h
+!/src/native/traffic/
+!/src/native/traffic/td_avoidance.h
+!/src/native/traffic/td_unit.h

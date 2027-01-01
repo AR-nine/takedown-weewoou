@@ -15,7 +15,8 @@ WMA = {
     "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
 }
 
-MATH = {"00114270": "native/physics/td_bounds", "00106500": "native/physics/td_impulse",
+MATH = {"001A9170": "native/traffic/td_avoidance", "0002C0D0": "native/traffic/td_unit",
+        "00114270": "native/physics/td_bounds", "00106500": "native/physics/td_impulse",
         "001066A0": "native/physics/td_velocity", "00106590": "native/physics/td_torque",
         "00011570": "native/math/td_sign", "00031330": "native/math/td_direction",
         "00013CA0": "native/physics/td_transform", "001B2230": "native/physics/td_ray", "001B24A0": "native/physics/td_nearest",
@@ -25,6 +26,8 @@ MATH = {"00114270": "native/physics/td_bounds", "00106500": "native/physics/td_i
         "001CF153": "td_matrix", "001B2940": "td_grid"}
 
 AUDITED = {
+    "001A9170": "758c76826108e6db05f214a21a3f09ed9dc92c21159bde24c66a5d227a7f9d07",
+    "0002C0D0": "62a470c6c2f95fbfa84fd936030828649cd55c554cebdf29fd7fc8231485d043",
     "00114270": "51eebd0b5e7e6e1dbaa9c5e2f7fd017425ea9c9c33fb7edf9639856a6c187841",
     "00106500": "304d62297c61e1bb64362f5f5b915a05a635b629f3e4ced7daf91bbb0046a5c8",
     "001066A0": "4a9748804f0da878bdd48c9c89a4dfe9bc0016da85cccf4e2c13ba9896d3299c",
@@ -69,7 +72,8 @@ AUDITED = {
 CHUNKS = {
     "0017F7E0": 14, "001AFF70": 16,
     "0003FA20": 2,
-    **{va: {"00114270": 10, "00106500": 10,
+    **{va: {"001A9170": 15, "0002C0D0": 2,
+            "00114270": 10, "00106500": 10,
             "001066A0": 10, "00106590": 10,
             "00011570": 0, "00031330": 2,
             "00013CA0": 0, "001B2230": 16, "001B24A0": 16,
@@ -491,7 +495,7 @@ def main(src, out):
                 header = f'#include "{MATH[va]}.h"\n'
                 mode = f"{Path(MATH[va]).name.upper()}_RECORD"
                 includes.append(header)
-                if va in {"00011570", "00114270", "00106500", "001066A0", "00106590", "00031330"}:
+                if va in {"00011570", "001A9170", "0002C0D0", "00114270", "00106500", "001066A0", "00106590", "00031330"}:
                     fixtures.append(header)
                     fixtures.append("static __attribute__((noinline,optimize(\"O1\"))) void oracle_" + va + "(void){\n" + body + "}\n")
                 checks.append(f"#define {mode} 1\n{header}#undef {mode}\n")

@@ -90,6 +90,22 @@ static void native_cases(unsigned va){
         }
         put(SP,0xabcdef00);put(SP+4,M);put(SP+8,V);
         switch(va){
+            case 0x0002c0d0:
+                put(0x386194,0x3f800000);
+                break;
+            case 0x001a9170:
+                thread.frame.eax=P;put(SP+4,M);put(SP+8,k%4+1);
+                put(0x60ea20,0x41200000);put(P+0x164,k==0?0x42000000:0);
+                put(P+0x114,P+0x200);put(P+0xc4,k==1?0:0x41000000);
+                put(P+0x174,0);put(0x3b1688,0x3f800000);put(0x3b168c,0);
+                put(0x3b17e8,0x40800000);put(0x3b16e8,0x3f800000);put(0x3a5600,0x40000000);
+                for(unsigned j=0;j<4;j++){
+                    put(0x647c34+4*0xfe*j,0x3f800000);
+                    put(P+0x90+j*4,0x3f800000);
+                    for(unsigned i=0;i<4;i++)
+                        put(M+0x40+0x70*j+4*i,(j+k)%2?0xbf800000:0x3f800000);
+                }
+                break;
             case 0x00114270:
                 thread.frame.eax=P;put(P+4,M);put(P+8,V);
                 break;
@@ -267,6 +283,7 @@ int main(void){
         native_cases(0x00011570);native_cases(0x00031330);
         native_cases(0x001066A0);native_cases(0x00106590);
         native_cases(0x00114270);native_cases(0x00106500);
+        native_cases(0x001A9170);native_cases(0x0002C0D0);
         check(xr_recomp_detach(&cpu));
     }else check(false);
     if(nt)xr_nt_destroy(nt);
