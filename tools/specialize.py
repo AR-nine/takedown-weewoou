@@ -5,7 +5,18 @@ import re
 import sys
 
 # Fingerprints exclude line ending differences and function declarations.
+WMA = {
+    "00302441": "3686dbdac46e11c6431e975e2a54b1a3087a1497dc0c6213c7d27579b2afcd60",
+    "003028AD": "9a3d7c05e721d95d328ad84719350e7dec600178697d924f1cf044f1747f1b9e",
+
+    "0030297D": "bc050c0b39fa26abd64d8d6147c84398ba7d959f21676b8ef3a07377c40dde29",
+    "00302AFA": "fa0846406a955d9e3209aa65ad3b324543e1aa851b29d7b9670144b217faa0fc",
+    "00302BC1": "ca9efb6e118226410d577f855f65d98af0ba95200a367cd199cf4fcb43c11617",
+    "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
+}
+
 AUDITED = {
+    **WMA,
     "0003A840": "e93e6d4b68ca8f5fe00eacb7172e3ec29ee8e8ab44271593a19f25b1fec2572e",
     "00044170": "7b3d41bec93a41325ffe2b7403934bce0d15fbaff006f7995665e04b41bd33b3",
     "001C7710": "984ebe94bf65fc27ba7fb397cfb3c51f56524fe6c06db8bdc266a01bd50d6844",
@@ -23,6 +34,7 @@ AUDITED = {
 
 
 CHUNKS = {
+    **{va: 89 for va in WMA},
     "0003A840": 2, "00044170": 3, "001C7710": 17,
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
     "002CD892": 86, "00307617": 89, "0030B61B": 89,
@@ -146,10 +158,42 @@ def video(unit, out):
     return unit
 
 
+def radio(unit):
+    # Keep the playlist update, jump table, pause commands and XMO calls
+    # intact. Only the per-player hold predicate has a port-specific grace.
+    sig = "void sub_00154A70(void)\n{\n"
+    if unit.count(sig) != 1:
+        raise ValueError("Missing unique race radio update")
+    body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+    expected = "601840902ed7c1514327a5b3df353ef4fc435699c87270c483d966afa50bf560"
+    if hashlib.sha256(body.encode()).hexdigest() != expected:
+        raise ValueError("Changed race radio update, try -NoHle")
+    load = "MEM_READ8(eax)"
+    if body.count(load) != 1:
+        raise ValueError("Unexpected impact predicate")
+    patched = body.replace(load, "td_radio_hold(ebp, eax, MEM_READ8(eax))")
+    proto = "extern unsigned td_radio_hold(uint32_t, uint32_t, uint32_t);\n"
+    unit = unit.replace(sig + body, proto + sig + patched)
+    # A stream can finish during the pause. Re-enter the guest's normal
+    # end handling before 001CE9F0 can change its terminal state to playing.
+    sig = "void sub_00152F30(void)\n{\n"
+    expected = "925c0db3ae0273a3284c9aff821702c8e019ac1b2e398e9d9920b4dfd13e404b"
+    if unit.count(sig) != 1:
+        raise ValueError("Missing unique playlist update")
+    body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+    point = "loc_00152FD7: ;\n"
+    if hashlib.sha256(body.encode()).hexdigest() != expected or body.count(point) != 1:
+        raise ValueError("Changed playlist update, try -NoHle")
+    proto = "extern unsigned td_radio_finished(uint32_t, uint32_t);\n"
+    guard = "    if (td_radio_finished(edi, MEM_READ32(edi + 0x53C))) goto loc_0015303B;\n"
+    return unit.replace(sig + body, proto + sig + body.replace(point, point + guard))
+
+
 def main(src, out):
     if out.resolve().is_relative_to(Path(__file__).resolve().parents[1]) or out.resolve() == src.resolve():
         raise ValueError("Use a private build directory outside the repository and input tree")
     out.mkdir(parents=True, exist_ok=True)
+    emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
     includes = ['#include "recomp_funcs.h"\n']
     checks = []
     hooks = []
@@ -168,7 +212,7 @@ def main(src, out):
             if hashlib.sha256(body.encode()).hexdigest() != expected:
                 raise ValueError(f"Changed sub_{va}, try -NoHle")
             unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
-            if va in ("00307617", "002CD892"):
+            if va in WMA or va in ("00307617", "002CD892"):
                 continue
             includes.append("static void fast_" + va + "(void){\n" + specialize(body, traffic=chunk in (2, 3, 15, 17)) + "}\n")
             for tag in ("record", "reference"):

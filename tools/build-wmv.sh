@@ -4,6 +4,8 @@ set -euo pipefail
 src=$(cd "${1:?FFmpeg source tree}" && pwd)
 dest=${2:?new build directory}
 test -f "$src/libavcodec/wmv2dec.c"
+test -f "$src/libavcodec/wmadec.c"
+test -f "$src/libavutil/tx_template.c"
 mkdir "$dest"
 cd "$dest"
 export PATH="${DEVKITPPC:?}/bin:$PATH"
@@ -14,6 +16,15 @@ cp "$src/libavutil/x86/asm.h" libavutil/x86/
 cp -R "$src"/libavcodec/*.h libavcodec/
 cp -R "$src"/libavutil/*.h libavutil/
 cp "$src"/libavcodec/*_template.c libavcodec/
+cp "$src"/libavutil/tx_template.c libavutil/
+cp "$src/COPYING.LGPLv2.1" .
+# The WMA exponent VLC uses aactab's shared scalefactor codes.
+for file in aactab sinewin wma wma_common wma_freqs wmadec; do
+    cp "$src/libavcodec/$file.c" libavcodec/
+done
+for file in tx tx_float tx_double tx_int32; do
+    cp "$src/libavutil/$file.c" libavutil/
+done
 for file in allcodecs avcodec avpacket bitstream_filters blockdsp bsf codec_desc codec_par decode encode error_resilience get_buffer h263 h263data h263dec h263dsp h264chroma hpeldsp idctdsp imgconvert intrax8 intrax8dsp ituh263dec jrevdct mathtables me_cmp mpeg12data mpeg4video mpeg4videodec mpeg4videodsp mpeg_er mpegpicture mpegutils mpegvideo mpegvideo_dec mpegvideo_motion mpegvideodata msmpeg4 msmpeg4_vc1_data msmpeg4data msmpeg4dec options profiles qpeldsp refstruct rl simple_idct to_upper4 utils videodsp vlc wmv2 wmv2data wmv2dec wmv2dsp; do
     cp "$src/libavcodec/$file.c" libavcodec/
 done
@@ -22,7 +33,7 @@ for file in avsscanf avstring bprint buffer channel_layout cpu crc dict display 
 done
 cat > config.h <<'EOF'
 #pragma once
-#define FFMPEG_CONFIGURATION "native WMV2 only"
+#define FFMPEG_CONFIGURATION "native WMV2 and WMAV2"
 #define FFMPEG_LICENSE "LGPL version 2.1 or later"
 #define FFMPEG_DATADIR ""
 #define AVCONV_DATADIR ""
@@ -114,6 +125,8 @@ cat > config.h <<'EOF'
 #define CONFIG_VIDEOTOOLBOX 0
 #define CONFIG_VULKAN 0
 #define CONFIG_WMV1_DECODER 1
+#define CONFIG_WMAV1_DECODER 0
+#define CONFIG_WMAV2_DECODER 1
 #define CONFIG_WMV2DSP 1
 #define CONFIG_WMV2_DECODER 1
 #define CONFIG_WMV2_ENCODER 0
@@ -235,7 +248,7 @@ cat > libavutil/ffversion.h <<'EOF'
 #define FFMPEG_VERSION "6.1.2"
 EOF
 cat > libavcodec/codec_list.c <<'EOF'
-static const FFCodec * const codec_list[] = { &ff_wmv2_decoder, NULL };
+static const FFCodec * const codec_list[] = { &ff_wmv2_decoder, &ff_wmav2_decoder, NULL };
 EOF
 cat > libavcodec/bsf_list.c <<'EOF'
 static const FFBitStreamFilter * const bitstream_filters[] = { NULL };
@@ -245,6 +258,8 @@ CC=powerpc-eabi-gcc
 CFLAGS=-mcpu=750 -mtune=750 -ffast-math -meabi -mhard-float -I. -DHAVE_AV_CONFIG_H -std=gnu11 -O3 -ffunction-sections -fdata-sections -fno-strict-aliasing -fwrapv
 SRC=$(filter-out libavcodec/%_list.c libavcodec/%_template.c libavutil/%_template.c libavcodec/mpeg4video_parser.c libavcodec/h263_parser.c libavcodec/mpeg12.c libavcodec/fdctdsp.c ,$(wildcard libavcodec/*.c libavutil/*.c))
 OBJ=$(SRC:.c=.o)
+# Keep audio transforms and windowing in the reference FP order.
+$(filter libavcodec/wma%.o libavcodec/sinewin.o libavutil/tx%.o libavutil/float_dsp.o,$(OBJ)): CFLAGS += -fno-fast-math -ffp-contract=off
 all: libwmv.a
 libwmv.a: $(OBJ)
 	powerpc-eabi-ar rcs $@ $^

@@ -1,15 +1,11 @@
 #include "xr_game_hle.h"
 
 #ifdef TD_HLE
-#if defined(TD_CHECK) || defined(TD_VIDEO_CHECK)
 #include <stdatomic.h>
 #include <coreinit/time.h>
 #include "xr_telemetry.h"
-#endif
 #ifdef TD_NATIVE_WMV
-#include "xr_telemetry.h"
 #include "wmv_native.h"
-#include <coreinit/time.h>
 #include "xr_profile.h"
 #include "xr_yuv420.h"
 #endif
@@ -509,6 +505,66 @@ static inline int32_t td_pcm_round(double x, uint16_t cw) {
 static atomic_uint td_impacts, td_updates;
 unsigned td_impact_count(void) { return atomic_load_explicit(&td_impacts,memory_order_relaxed); }
 unsigned td_update_count(void) { return atomic_load_explicit(&td_updates,memory_order_relaxed); }
+/* 00154A70 puts the radio into phase 9 for Impact Time. Resuming just
+ * the hardware voice leaves the guest player paused (state 4). Its
+ * update then skips the end-of-stream callback and playlist selection.
+ * Expire only a sustained single-player impact hold after game updates
+ * return. Keep the guest's own transition, track selection and I/O.
+ * This function runs on the radio update thread, never the AX thread. */
+typedef struct {
+    uint64_t start;
+    unsigned updates, advancing;
+    bool released;
+} TdHold;
+
+static bool td_hold_expired(TdHold *h,uint64_t now,unsigned updates,
+                            bool paused,bool impact) {
+    if(h->released) return true;
+    if(!h->start) {
+        h->start=now;
+        h->updates=updates;
+        return false;
+    }
+    if(h->updates==updates) return false;
+    h->updates=updates;
+    if(++h->advancing>=3 && paused && impact && now-h->start>=3000)
+        h->released=true;
+    return h->released;
+}
+
+unsigned td_radio_hold(uint32_t radio,uint32_t player,uint32_t held) {
+    XR_RECOMP_CONTEXT();
+    static TdHold hold;
+    if(!held || player!=0x73bacau || radio!=0x4115e8u ||
+       MEM_READ32(0x73a1c0)!=1 || MEM_READ32(radio+0x5f8)!=5 ||
+       !MEM_READ8(radio+0x538) || MEM_READ32(radio+0x554)>=44) {
+        hold=(TdHold){0};
+        return held;
+    }
+    if(hold.released) return 0;
+    bool paused=MEM_READ32(radio+0x5f4)==9 && (MEM_READ32(radio+0x618)&0x80) &&
+                MEM_READ32(radio+0x544)==4;
+    if(!td_hold_expired(&hold,OSTicksToMilliseconds(OSGetSystemTime()),
+                        td_update_count(),paused,td_impact_count()!=0)) return held;
+    xr_telemetry_note("telemetry=td_radio_resume track=%u advancing=%u",MEM_READ32(radio+0x554),hold.advancing);
+    return 0;
+}
+
+#ifdef TD_CHECK
+static bool td_check_hold(void) {
+    TdHold h={0};
+    if(td_hold_expired(&h,100,10,true,true) ||
+       td_hold_expired(&h,200,11,true,true) ||
+       td_hold_expired(&h,300,12,true,true) ||
+       td_hold_expired(&h,3099,13,true,true) ||
+       td_hold_expired(&h,3100,13,true,true) ||
+       td_hold_expired(&h,3101,14,true,false) ||
+       td_hold_expired(&h,3102,15,false,true))return false;
+    return td_hold_expired(&h,3103,16,true,true) &&
+           td_hold_expired(&h,3104,16,false,false);
+}
+#endif
+
 static inline void td_game_event(unsigned id) {
     if (id==0x00044170u) atomic_fetch_add_explicit(&td_impacts,1,memory_order_relaxed);
     if (id==0x00034130u) atomic_fetch_add_explicit(&td_updates,1,memory_order_relaxed);
@@ -527,6 +583,12 @@ static inline void td_game_event(unsigned id) {
 
 bool game_hle_hooks(void) {
 #ifdef TD_HLE
+#ifdef TD_CHECK
+    if(!td_check_hold()) return false;
+    xr_telemetry_note("telemetry=td_hold_check pass=1");
+#endif
+    extern bool td_wma_register(void);
+    if (!td_wma_register()) return false;
 #define TD_VIDEO(id) if(!xr_register_hle_hook(0x##id,sub_##id))return false;
 #include "td_video.inc"
 #undef TD_VIDEO

@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 2f12c94). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 13ac802). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
@@ -36,9 +36,9 @@ The default build enables PowerPC C replacements and privately generated native 
 | `00307617` | Refills the bit reservoir in one update and consumes the requested bit count | Short packets requiring guest callbacks, unsafe memory or aliasing |
 | `002CD892` | Converts a planar 16×16 4:2:0 tile, sharing chroma products across each 2×2 group and preserving Q15 rounding and final SIMD state | Unsupported coefficients, pitches, mappings or overlapping buffers |
 
-### XMV playback on PowerPC
+### XMV playback and EA Trax on PowerPC
 
-The native build uses the portable C WMV2 decoder from
+The native build uses the portable C WMV2 and WMAv2 decoders from
 [FFmpeg n6.1.2](https://github.com/FFmpeg/FFmpeg/tree/n6.1.2)
 (LGPL 2.1 or later). No host decoder, process or network service is needed
 during playback. To build the private static library, run the following in
@@ -89,7 +89,8 @@ Use `presented` from heartbeat records to estimate screen FPS.
 
 Rebuild the archive in a fresh directory after changing compiler options.
 The native FFmpeg recipe uses `-O3 -mcpu=750 -mtune=750 -ffast-math` for
-the library only. The game code retains its existing floating-point flags.
+the video library. WMA synthesis, windows and transforms use
+`-fno-fast-math -ffp-contract=off` to preserve the order of operations.
 The movie conversion hook processes a full 640x480 or 640x352 picture
 when the guest requests the full coded dimensions at the known call site.
 Cropped or noncontiguous buffers retain the original tile path.
@@ -406,7 +407,7 @@ also kept the mixer working through a previous long pause.
 
 The port accepts either populated bank for a previously playing, unlocked music voice after an impact and three advancing game updates. Use the matching core with transactional SSL alternate-bank selection. A never-played menu voice remains paused.
 
-### EA Trax and LAN validation
+### Earlier EA Trax and LAN validation
 
 Both local XWB v3 banks contain 22 ASF entries each. All 44 stream headers report format tag 0x0161 (WMA2), stereo, 44.1 kHz. The accelerated 0030780D synthesis and PCM output path uses direct checked pages and signed 32-bit rounding with the guest rounding mode. Exceptional inputs retain the x87 helper. The 003065CA callback path remains translated. This does not replace the entire WMA decoder or establish a sub-millisecond decode time.
 
@@ -415,3 +416,113 @@ Core regression 550 passed 10,131 checks in 11 Cemu suites. LAN run 551 reached 
 Diagnostic run 552 passed all 58 rolling SSL windows. It did not exercise the particle kernel. Run 553 exercised all nine differential kernels (8/8 each), the single-bank resume predicate and synthetic takeover. A particle event at race frame 469 was followed by impact recovery. Nonzero voice 0046 periods rose from 121,021 to 143,501 after recovery. The strict test failed earlier in this run when the guest idled the voice for about 31 seconds (packets stayed at 134). Active-only verification passed 27 windows. Do not infer uninterrupted music or physical controller validation from this run.
 
 Use TD_CHECK on the hook source, TD_SSL_CHECK on the private mixer probe and TD_PILOT_CHECK on the private pilot to repeat the diagnostics. Validate logs with tools/check_audio.py and tools/check_ssl.py. The latter defaults to strict verification.
+
+
+### Native WMAv2 and stream completion
+
+Rebuild the private archive with the updated `tools/build-wmv.sh` in
+a new directory. Use the default `ff6` directory on a fresh build or
+configure CMake with `-DTD_FFMPEG_DIR=/path/to/output`. A video-only
+archive leaves audio on the translated decoder. Check for
+`CONFIG_WMAV2_DECODER 1` in the generated config.h. The audio backend
+uses `AV_CODEC_ID_WMAV2` and runs on PowerPC with `-O3 -mcpu=750 -mtune=750`.
+
+The port verifies the local function signatures before replacing the
+decoder entry points. The guest keeps ownership of the XWB files, ASF
+fragment callback, XMedia packets, playlist and SSL submission. The
+adapter in `src/td_wma_guest.c` collects up to 128 bytes per callback.
+For the audited stereo formats it supplies complete blocks to FFmpeg,
+keeps separate state for up to four decoders, and returns interleaved
+little-endian S16. The supported blocks are 7,431 bytes at 44.1 kHz
+and 6,827 bytes at 48 kHz. Unknown formats retain the guest path.
+Seeking resets the decoder and queued PCM. EOF drains the remaining
+synthesis output once. The LAN heartbeat reports cumulative
+`td_wma_cost` counters. Divide the change in `decode_total_us` by the
+change in `presented` over the same active playback window. This
+measures decoding and conversion to S16, excluding guest demux and AX.
+
+For a private comparison build use `-DTD_WMA_CHECK=ON` with HLE and the
+new archive. This mode keeps guest PCM for playback and compares both
+channels in memory. Use `python tools/check_wma.py <log>`. Turn the
+option off before measuring performance or packaging. Cemu comparison
+559 passed 59 non-silent checkpoints across both sample rates, with
+three zero-offset alignment measurements. At the last checkpoints
+1,933,312 stereo frames were compared. The largest absolute S16
+difference was one quantization step. The PCM is not bit-identical.
+
+#### Why the playlist stopped after an impact
+
+The in-game radio and the hardware voice have separate pause states.
+In Cemu run 562 the voice resumed while the radio stayed in phase 9
+with player state 4. On EOF the XMedia callback had finished, the
+queue count and all 32 pending slots were zero and the stream state
+was 14. A delayed resume set the empty stream back to state 11.
+There was no new packet that could complete it again.
+
+Two local specializations check the translated function fingerprints
+before applying the following rules.
+
+- In the single-player race update at `00154A70`, allow the normal
+  radio resume path after a sustained impact hold, three advancing
+  updates and at least three seconds. The check only affects the radio
+  predicate. The player flag and controller data stay unchanged.
+- At `00152F30`, before calling `001CE9F0`, route a terminal stream with
+  its final packet acknowledged, no queued buffers and no pending packet
+  slots to the game's existing end handler. The game chooses the next
+  entry and may play a DJ interlude first.
+
+For a private Cemu transition run, instrument the core mixer using
+`tools/check_ssl.py --emit` in an external test directory. Run the
+diagnostic driver through a natural track ending. Validate the log with
+`python tools/check_wma.py <log> --transition`. The check requires the
+track EOF, an idle acknowledgement with both registers read, a fresh
+wave-bank read, a different music entry and increasing SSL packets,
+voice-specific non-silent periods and bank completions. Neither an
+interlude alone nor engine audio can pass it. The private PCM probe
+is absent from both deployment packages.
+
+#### Cemu validation on core 13ac802
+
+The core passed 10,154 checks across 11 suites (runs 554 and 566).
+The private build also passed the radio hold, single-bank resume and
+controller takeover checks in run 565. The normal package has no
+pilot, takeover test, mixer probe or UDP target. Top-10 is disabled
+in both packages.
+
+In run 564 on crash1.rws the radio returned to playback three times
+after an impact. The game drained 691 compressed blocks of track 9,
+acknowledged idle at 811 SSL packets, played a 48 kHz interlude and
+opened track 1 from the wave bank. Voice 0046 produced fresh nonzero
+PCM. The packet counter advanced from 861 after the interlude to 952
+over the next 37 seconds. The 6,594 presentations included 352,277,894
+accepted NV2A commands with zero rejected, dropped, render errors or
+AX underruns. The 2,414 race presentations took 368.411 seconds.
+
+| Active window | Presentations | Blocks | Decode and S16 conversion per presentation |
+| --- | ---: | ---: | ---: |
+| Menu phase | 2,477 | 85 | 0.069 ms |
+| First race track | 1,760 | 688 | 0.777 ms |
+| Second race track | 252 | 97 | 0.754 ms |
+
+Measurements use successive heartbeats inside each interval, excluding
+partial intervals at the edges. The first track averaged 1.99 ms per
+compressed block. These Cemu measurements do not establish hardware
+speed. The run had 51 late SSL refills. All 241 active-only windows
+passed. The strict 30-second test failed during the idle period between
+the introduction and the race music (about 36 seconds). The music
+transition test checked all 290 rolling 30-second windows from the
+first song onward, including the DJ interlude. All three counters
+advanced in every window. The test requires at least 30 seconds of
+follow-up after fresh PCM appears for the second song.
+
+The packaged normal build booted in run 567 with no pilot events.
+The packaged LAN build entered crash1.rws unattended in run 568.
+The race heartbeat interval covered 874 presentations in 125.977 s
+(6.94 FPS including the pre-start sequence). With music playing,
+599 presentations averaged 6.55 FPS. The 245 compressed blocks took
+480,654 µs, or 0.802 ms per presentation. The menu averaged 52.99
+presentations per second and 0.061 ms of decoding per presentation.
+The LAN run ended at 5,149 presentations with 158,844,232 NV2A commands,
+382 SSL packets and 13 late refills. No NV2A rejection, dropped frame,
+render error or AX underrun was recorded. Use the longer instrumented
+run above for the track change and impact checks.

@@ -85,6 +85,8 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     OSUnlockMutex(&a->lock);
     if (resumed) xr_telemetry_note("telemetry=td_impact_resume voice=0046");
 #ifdef TD_LAN_STREAM
+    extern void td_wma_progress(void);
+    td_wma_progress();
     xr_telemetry_note("telemetry=td_stream voice=0046 active=%u paused=%u locked=%u "
                       "a=%u b=%u bank=%u seg=%u cursor=%u impacts=%u updates=%u",
                       (unsigned)active,(unsigned)paused,locked,n0,n1,bank,seg,cursor,particles,motion);

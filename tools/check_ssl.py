@@ -42,9 +42,12 @@ def verify(lines, *, active_only=False):
     restarts = 0
     intervals = 0
     for line in lines:
-        if "telemetry=heartbeat " in line:
+        # The track can open and close between two heartbeats. The
+        # successful VFS return has the same file identity.
+        if line.startswith(("telemetry=vfs_return ", "telemetry=heartbeat ")) and "status=00000000" in line:
             track |= "crash1.rws" in line
-            race |= track and "ident0.awd" in line
+            race |= track and ("ident0.awd" in line or "ident1.awd" in line)
+        if "telemetry=heartbeat " in line:
             if race and None not in (packets, pcm, banks):
                 ms = int(re.search(r"elapsed_ms=(\d+)", line)[1])
                 samples.append((ms, packets, pcm, banks, idle, restarts))
