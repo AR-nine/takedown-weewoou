@@ -33,12 +33,12 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     bool active=(state & NV_PAVS_VOICE_PAR_STATE_ACTIVE_VOICE)!=0;
     bool paused=(state & NV_PAVS_VOICE_PAR_STATE_PAUSED)!=0;
     unsigned n0=a->ssl[voice][0]&255u, n1=a->ssl[voice][1]&255u;
-    PcmStream *s=&a->streams[voice];
+
     bool streaming=active && stream_format(vg(a,va,NV_PAVS_VOICE_CFG_FMT));
     if (!streaming) {
         flow=0;
         armed=false;
-    } else if (!paused && (n0>=4 || n1>=4)) flow=now;
+    } else if (!paused && xr_ssl_ready(n0,n1)) flow=now;
 
     // A primed menu voice has never been playing. A stopped guest does
     // not advance the race update. Neither should trigger recovery.
@@ -52,7 +52,7 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
         if (paused && motion!=updates) ++advancing;
         else advancing=0;
         if (advancing>=3 && now-hit>=4500 && !a->voice_lock[voice] &&
-            n0 && n1 && (n0>=4 || n1>=4) && s->seg<(s->bank?n1:n0)) {
+            xr_ssl_ready(n0,n1)) {
             // Preserve bank ownership, notifier state, segment and phase.
             vs(a,va,NV_PAVS_VOICE_PAR_STATE,NV_PAVS_VOICE_PAR_STATE_PAUSED,0);
             resumed=true;
@@ -63,6 +63,7 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     impacts=particles;
     updates=motion;
 #ifdef TD_LAN_STREAM
+    PcmStream *s=&a->streams[voice];
     unsigned locked=a->voice_lock[voice], bank=s->bank, seg=s->seg;
     unsigned cursor=(unsigned)(s->cursor>>16);
 #endif

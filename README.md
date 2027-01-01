@@ -395,3 +395,7 @@ On the first roughly 530 race frames, run 544 measured 5.76 FPS and
 85.42 ms weighted guest time, versus 5.44 FPS and 94.41 ms in run 549.
 The new kernels have no demonstrated overall speedup. The final run
 also kept the mixer working through a previous long pause.
+
+### Impact audio recovery
+
+The port accepts either populated bank for a previously playing, unlocked music voice after an impact and three advancing game updates. Use the matching core with transactional SSL alternate-bank selection. A never-played menu voice remains paused.
