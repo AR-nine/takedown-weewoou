@@ -15,6 +15,7 @@ set(runtime_libs xboxrecomp_wiiu_core xboxrecomp_wiiu_adapters xboxrecomp_nv2a_p
 target_link_libraries(xr_default_entry PUBLIC ${runtime_libs})
 
 file(GLOB chunks CONFIGURE_DEPENDS "${GUEST_DIR}/recomp_[0-9]*.c")
+option(TD_DRC_REAR "Project the live vehicle environment to the GamePad" ON)
 option(TD_HLE "Use verified native game hooks" ON)
 if(TD_HLE)
     foreach(chunk 0000 0002 0003 0010 0012 0014 0015 0016 0017 0018 0019 0086 0089 0094)
@@ -100,6 +101,9 @@ foreach(app takedown_weewoou takedown_lan)
 endforeach()
 if(TD_HLE)
     foreach(app takedown_weewoou takedown_lan)
+        if(TD_DRC_REAR)
+            target_compile_definitions(${app} PRIVATE TD_DRC_REAR=1)
+        endif()
         target_sources(${app} PRIVATE src/td_ssl_state.c src/td_indexed.c src/native/graphics/gx2_renderer.c
             src/native/audio/td_sfx.c)
         target_include_directories(${app} PRIVATE "${XBOXRECOMP_DIR}/src/apu" "${XBOXRECOMP_DIR}/src/kernel" "${XBOXRECOMP_WIIU_CORE_DIR}/src")

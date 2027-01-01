@@ -199,6 +199,15 @@ int main(void){
         cpu.df=0;
         mem.page_protect[(RING+32)>>12]=mem.page_protect[(SOURCE+4)>>12]=4;
     }
+    extern void td_rear_pose(CPUContext *);
+    extern uint32_t hal_xr_rear_heading(void);
+    put(0x64b38c,DEVICE);put(DEVICE+0x204,FRAME);
+    put(FRAME+32,0);put(FRAME+40,0x3f800000);
+    td_rear_pose(&cpu);
+    check(hal_xr_rear_heading()==0x8001&&hal_xr_rear_heading()==0);
+    put(FRAME+32,0x7fc00000);
+    td_rear_pose(&cpu);check(!hal_xr_rear_heading());
+    put(0x64b38c,0);td_rear_pose(&cpu);check(!hal_xr_rear_heading());
     /* Clean device: the sector shortcut must publish a self-contained
      * record, preserve the direct-call ABI and reject side effects. */
     for(unsigned test=0;test<14;test++){

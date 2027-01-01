@@ -507,6 +507,16 @@ def main(src, out):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
                               specialize(body, True, tag == "reference", traffic=chunk in (2, 3, 15, 17)) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")
+        if chunk == 15:
+            sig = "void sub_001AE340(void)\n{\n"
+            scene = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+            if hashlib.sha256(scene.encode()).hexdigest() != (
+                    "d910c0b7295a41cf09a4a355c3bc072d67ca4dacc6eee77dcdabd4b3943b2087"):
+                raise ValueError("Changed player camera ABI, try -NoHle")
+            marker = "loc_001AE39C: ;"
+            pose = marker + "\n    if (!ebx) td_rear_pose(_xr_cpu);"
+            proto = "extern void td_rear_pose(CPUContext *);\n"
+            unit = unit.replace(sig + scene, proto + sig + scene.replace(marker, pose))
         if chunk == 19:
             sig = "void sub_001D7D10(void)\n{\n"
             original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"

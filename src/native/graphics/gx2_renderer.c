@@ -29,6 +29,37 @@ bool td_renderer_entry(unsigned caller,unsigned pass) {
     }
 }
 
+/* Only the compact horizontal direction crosses into presentation. */
+#include <stdatomic.h>
+#include <math.h>
+static atomic_uint rear_heading;
+void td_rear_pose(CPUContext *cpu){
+#if defined(TD_DRC_REAR) || defined(TD_SYNTHETIC)
+    XrMemory *ram=cpu->thread->memory;
+    const uint8_t *p=xr_ram_read_span(ram,0x64b38c,4);
+    uint32_t car=p?xr_ram_scalar_read(p,4):0;
+    p=car>=4096&&car<=UINT32_MAX-0x208?xr_ram_read_span(ram,car+0x204,4):NULL;
+    uint32_t matrix=p?xr_ram_scalar_read(p,4):0;
+    p=matrix>=4096&&matrix<=UINT32_MAX-0x30?xr_ram_read_span(ram,matrix+32,12):NULL;
+    unsigned packed=0;
+    if(p){
+        uint32_t a=xr_ram_scalar_read(p,4),b=xr_ram_scalar_read(p+8,4);
+        float x,z;memcpy(&x,&a,4);memcpy(&z,&b,4);
+        float length=x*x+z*z;
+        if(length>0.0001f&&length<4.f){
+            float s=-32767.f/sqrtf(length);
+            packed=((uint32_t)(uint16_t)(int)(x*s)<<16)|(uint16_t)(int)(z*s);
+        }
+    }
+    atomic_store_explicit(&rear_heading,packed,memory_order_release);
+#else
+    (void)cpu;
+#endif
+}
+uint32_t hal_xr_rear_heading(void){
+    return atomic_exchange_explicit(&rear_heading,0,memory_order_acquire);
+}
+
 #ifndef TD_SYNTHETIC
 extern void sub_001D7040(void);
 extern void sub_00350000(void);
