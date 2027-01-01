@@ -2,6 +2,7 @@
 *
 !/.gitignore
 !/README.md
+!/ASSETS.md
 !/CMakeLists.txt
 !/build.ps1
 !/src/
@@ -36,6 +37,7 @@
 !/src/wma_native.h
 !/tools/check_wma.py
 !/tools/stop_contract.c
+!/tools/tutorial_contract.c
 !/tools/h264_contract.c
 !/tools/pcm_contract.c
 !/src/td_pcm_ahead.c
@@ -43,6 +45,7 @@
 
 !/tools/prepare_wiiu_assets.py
 !/src/td_assets.c
+!/src/td_tutorial.c
 !/src/td_assets.h
 !/src/td_h264.c
 !/src/td_h264.h

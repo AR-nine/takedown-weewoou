@@ -3,10 +3,12 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 import zlib
 
 from prepare_textures import BC1, BC2, BC3, decode_bc, prepare_textures, texture_levels
-from prepare_wiiu_assets import asset_id, checked_timeline, movie_files, music_tracks, video_variants
+from prepare_wiiu_assets import prepare, asset_id, checked_timeline, movie_files, music_tracks, video_variants
 
 
 class TestPreparation(unittest.TestCase):
@@ -24,6 +26,38 @@ class TestPreparation(unittest.TestCase):
                 path.touch()
             (root/'ovid/other.xmv.bak').touch()
             self.assertEqual(movie_files(root), sorted(files))
+
+    def test_reencode_one_video(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'disc'
+            (root / 'ovid').mkdir(parents=True)
+            movie = root / 'ovid/TrD_ENG.xmv'
+            movie.touch()
+            (root / 'ovid/cri_rw30.xmv').touch()
+            args = SimpleNamespace(game=root, output=Path(tmp)/'cache', only='video',
+                                   jobs=1, ffmpeg='ffmpeg', reencode_video='trd_eng.XMV')
+            encodes = []
+
+            def run(cmd):
+                self.assertEqual(cmd[cmd.index('-i')+1], movie)
+                if 'framehash' in cmd:
+                    return SimpleNamespace(stdout=b'#dimensions 0: 640x352\n#tb 0: 1/1000\n'
+                                                  b'0, 0, 0, 1, 8, 12345678\n')
+                encodes.append(movie)
+                cmd[-1].write_bytes(b'\0\0\0\1\x09' + bytes([len(encodes)]))
+                return SimpleNamespace(stderr=b'n: 0 pts: 0')
+
+            with patch('prepare_wiiu_assets.run', side_effect=run):
+                prepare(args)
+                prepare(args)
+                self.assertEqual(encodes, [movie, movie])
+                self.assertTrue((args.output/'video/89b17dbb.264').read_bytes().endswith(b'\2'))
+                args.reencode_video = 'missing.xmv'
+                with self.assertRaisesRegex(ValueError, 'Missing XMV'):
+                    prepare(args)
+                args.only = 'all'
+                with self.assertRaisesRegex(ValueError, 'requires --only video'):
+                    prepare(args)
 
     def test_movie_variants(self):
         with tempfile.TemporaryDirectory() as tmp:

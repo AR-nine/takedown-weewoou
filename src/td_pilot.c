@@ -75,7 +75,10 @@ static bool td_pilot(uint8_t *out) {
         out[4]=out[11]=255;
         int steer=offset>=370 && offset<410?24576:offset>=490 && offset<540?-22282:0;
         out[12]=(uint8_t)steer;out[13]=(uint16_t)steer>>8;
-    } else if (mode==INTRO || mode==TUTORIAL) {
+    } else if (mode==TUTORIAL) {
+        /* Release the selection buttons before sending a fresh Start edge. */
+        if (ms>=700 && (ms-700)%1800<500) out[2]|=16;
+    } else if (mode==INTRO) {
         if (ms%3600<1650) {out[2]|=16;out[4]=255;}
     } else if (mode==MENU || mode==CAR) {
         unsigned delay=mode==MENU?8000:4000;

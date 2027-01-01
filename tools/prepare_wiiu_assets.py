@@ -85,7 +85,7 @@ def video_variants(out):
     return len(records)
 
 
-def video(ff, src, out):
+def video(ff, src, out, force=False):
     # Guest packets include skipped WMV2 P pictures. Retain their place in
     # the timeline even when the decoder returns no new presentation.
     cmd = [ff, '-hide_banner', '-nostdin', '-threads', '1', '-i', src, '-map', '0:v:0']
@@ -109,7 +109,7 @@ def video(ff, src, out):
         previous = checked_timeline(out, key)
         if previous and previous != signature:
             raise ValueError('Video variant key collision')
-    if previous == signature:
+    if previous == signature and not force:
         return f'{src.name} -> {key}.264 verified packets={len(packets)}'
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         raw = Path(tmp) / 'movie.264'
@@ -229,6 +229,9 @@ def prepare(args):
     if not root.is_dir() or root == out:
         raise ValueError('Expected an extracted disc and a separate cache directory')
     ff = args.ffmpeg
+    target = args.reencode_video
+    if target and args.only != 'video':
+        raise ValueError('--reencode-video requires --only video')
     if args.only in ('all', 'textures'):
         from prepare_textures import prepare_textures
         prepare_textures(root, out/'textures')
@@ -236,6 +239,10 @@ def prepare(args):
         prepare_audio(ff, root, out/'audio')
     if args.only in ('all', 'video'):
         files = movie_files(root)
+        if target:
+            files = [p for p in files if p.name.casefold() == target.casefold()]
+            if not files:
+                raise ValueError(f'Missing XMV basename {target!r} under {root}')
         if not files:
             raise ValueError('Missing videos')
         dest = out / 'video'
@@ -249,7 +256,7 @@ def prepare(args):
                     extra.append(path)
                 else:
                     primary[key] = path
-            work = {pool.submit(video, ff, path, dest): path for path in primary.values()}
+            work = {pool.submit(video, ff, path, dest, force=bool(target)): path for path in primary.values()}
             failed = []
             for result in concurrent.futures.as_completed(work):
                 try:
@@ -260,7 +267,7 @@ def prepare(args):
             if failed:
                 raise SystemExit(f'{len(failed)} video failures')
         for path in extra:
-            print(video(ff, path, dest), flush=True)
+            print(video(ff, path, dest, force=bool(target)), flush=True)
         print(f'Validated {len(files)} video timelines, {video_variants(dest)} unique signatures')
 
 
@@ -271,4 +278,6 @@ if __name__ == '__main__':
     parser.add_argument('--only', choices=['all', 'video', 'audio', 'textures'], default='all')
     parser.add_argument('--ffmpeg', default=shutil.which('ffmpeg') or 'ffmpeg')
     parser.add_argument('--jobs', type=int, choices=range(1, 9), default=2)
+    parser.add_argument('--reencode-video', metavar='NAME.xmv',
+                        help='With --only video, encode only this basename, even if already cached')
     prepare(parser.parse_args())

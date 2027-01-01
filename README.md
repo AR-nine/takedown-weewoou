@@ -4,29 +4,34 @@ Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repos
 
 ## Optional SD cache
 
-Keep the original extracted disc in place. Use Python 3.10 or newer and
-an FFmpeg CLI with XMV and ASF demuxers, WMV2 and WMAv2 decoders and libx264.
-From the port directory, run the following command before copying files
-to SD. Replace the first path with the folder containing your own
-`default.xbe`, `Data`, `Tracks` and `ovid` directories.
+[Подготовка ресурсов на ПК и перенос на SD](ASSETS.md#ru) ·
+[Prepare assets on PC and copy them to SD](ASSETS.md#en)
 
-```powershell
-python tools/prepare_wiiu_assets.py ..\game --output ..\build-takedown\wiiu_cache
-```
+The guide covers video, music and textures, including how to restore
+and re-encode `TrD_ENG.xmv`. Keep the original disc files on the SD
+card alongside the optional cache. Wiiload sends only the app.
+The full cache measured 1,966,034,011 bytes on the tested disc.
 
-Copy the resulting `wiiu_cache` folder to
-`sd:/wiiu/apps/takedown_weewoou/wiiu_cache/`. Use `--ffmpeg PATH` if the
-executable is outside PATH. Keep the files private. Rerun the tool after
-changing the disc or cache format. The script never writes to the XMV.
+### Skip the driving tutorial
 
-To update video alone, run the following command. It finds XMV files
-recursively, verifies complete cached pairs, and only encodes missing or
-changed content. Copy the updated `video` directory including
-`variants.bin` into the existing SD cache. Wiiload sends only the app.
+Press **+ (Start)** on the Wii U GamePad or Pro Controller once
+`TrD_ENG.xmv` starts. The standard build plays it in full if you leave
+the controls alone. The LAN pilot sends Start automatically while
+it owns the controller. Manual takeover still lasts until restart.
 
-```powershell
-python tools/prepare_wiiu_assets.py ..\game --only video --output ..\build-takedown\wiiu_cache
-```
+The port enables the game's skip argument only at the tutorial call
+site, for movie 19 on the matching player. The game handles input,
+audio shutdown and the transition to the race. This works without a
+video cache. A console log entry of `td_tutorial movie=TrD_ENG.xmv
+skippable=1` confirms the option was enabled.
+
+Cemu run 688 opened the full tutorial with H264DEC and reached
+`crash1.rws` after a Start-only input. Run 686 passed all 11,038
+checks across 15 suites, including 134 checks in
+`td_tutorial_contract` for argument handling, other movies, other
+call sites and read-only guest memory.
+
+### H.264 video
 
 The default key remains the case-insensitive basename hash. Different
 films with the same basename retain separate pairs. If the default pair
@@ -34,9 +39,9 @@ does not match, the runtime can start on WMV2 and use geometry and two
 packet lengths and CRCs to identify a unique alternate pair. Each packet
 is still checked. Ambiguous or unknown versions continue on WMV2.
 The local check found 109 complete timelines and 96 unambiguous signatures.
-`TrD_ENG.xmv` on this disc is 640x352, key `89b17dbb`, with 3,708 slots.
-A 640x480 disc variant needs its own matching source in the preparation
-step. Reusing a 640x352 file for that variant would be unsafe.
+The original `TrD_ENG.xmv` on this disc is 640x352, key `89b17dbb`,
+with 3,708 slots. A copy of `cri_rw30.xmv` renamed to `TrD_ENG.xmv`
+has different packets and cannot use the original tutorial's cache.
 
 The video directory holds Annex B Baseline Level 3.1 streams with a
 single reference and no B pictures. Each index maps original WMV2 packet
@@ -67,14 +72,6 @@ and two starts of the menu video. Run 672 in Cemu also opened
 `TrD_ENG.xmv` through H264DEC on the local 640x352 source.
 
 ### Texture dictionaries
-
-The default command builds all three directories. Use `--only video`,
-`--only audio` or `--only textures` for a partial rebuild. The cache
-for this disc occupies 1,966,031,311 bytes. Leave room on the PC for
-temporary files. Wiiload transfers the program only. Copy the cache
-to the physical SD card separately and keep the original files in
-`sd:/wiiu/apps/takedown_weewoou/game/`. With the game stopped, remove
-or rename any cache subdirectory to disable that path.
 
 The texture tool accepts the Xbox dictionary layout found in
 `Frontend.txd` and `Global.txd`. It writes a sorted CRC32 index and
@@ -157,8 +154,8 @@ prefill periods. The separate `check_ssl.py --tempo` test **failed** on
 six source drains. Five late SSL refills were reported. No continuous
 audio or hardware speedup is claimed.
 
-The Cemu test disc carried a shorter 640x480 `TrD_ENG.xmv` than the
-640x352 preparation source. The mismatch correctly used WMV2.
+The earlier test replaced `TrD_ENG.xmv` with the short 640x480
+`cri_rw30.xmv`. That mismatch with the 640x352 cache selected WMV2.
 With the whole cache disabled, release run 657 reached `Titles30.xmv`
 using WMV2 and WMAv2 with manual input. Both final packages reported
 `top10=off`. Only the LAN executable contains the autopilot.
@@ -176,7 +173,7 @@ The following game runs used normal memory limits. Both packages have
 intros with manual input. LAN run 665 decoded the three intros and
 two starts of the menu video through H264DEC. Each start produced a
 `td_video_cache` first frame. There were no H264DEC or video cache
-errors. The different test copy of `TrD_ENG.xmv` still used WMV2.
+errors. The short replacement for `TrD_ENG.xmv` still used WMV2.
 
 The comparison covers 1,262 presented frames between the first and last
 race heartbeats after pilot phase 6. Phase times are frame-weighted.
@@ -207,7 +204,7 @@ APU reported four late SSL refills.
 
 - `takedown_weewoou.wuhb` uses physical controllers only.
 - `takedown_lan.wuhb` starts an unattended diagnostic drive. Leave the pads neutral when launching. Any button or either stick beyond a radial 10% dead zone on the GamePad or any of four Pro channels cancels automation on the next input scan for the rest of the process. Restart the app to rearm. The LAN receiver shows `td_pilot manual=1` on takeover.
-- The driver watches successful resource opens, pulses Start/A through skippable movies and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
+- The driver watches successful resource opens, uses Start for the driving tutorial and Start/A for intros and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
 
 ## Collision point expansion and race playback
 

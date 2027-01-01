@@ -92,8 +92,8 @@ string(REPLACE "-specs=${wut_share}/wut.specs" "-specs=${CMAKE_BINARY_DIR}/td.sp
     CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
 
 foreach(app takedown_weewoou takedown_lan)
-    add_executable(${app} src/entry.c src/td_assets.c src/td_textures.c src/game_hle_hooks.c $<TARGET_OBJECTS:port_guest>)
-    target_link_options(${app} PRIVATE "-Wl,-u,main" -Wl,--wrap=xr_telemetry_vfs)
+    add_executable(${app} src/entry.c src/td_assets.c src/td_tutorial.c src/td_textures.c src/game_hle_hooks.c $<TARGET_OBJECTS:port_guest>)
+    target_link_options(${app} PRIVATE "-Wl,-u,main" -Wl,--wrap=xr_telemetry_vfs -Wl,--wrap=sub_00086F70)
     target_link_libraries(${app} PRIVATE "-Wl,--start-group" xr_default_entry ${runtime_libs} "-Wl,--end-group")
     wut_create_rpx(${app})
     wut_create_wuhb(${app} NAME "Takedown WeeWooU" SHORTNAME "WeeWooU" AUTHOR "Port contributors")
@@ -159,3 +159,8 @@ add_executable(td_pcm_contract EXCLUDE_FROM_ALL tools/pcm_contract.c src/td_pcm_
 target_include_directories(td_pcm_contract PRIVATE src "${XR_ROOT}/wiiu-hal/tests")
 target_link_libraries(td_pcm_contract PRIVATE "-Wl,--start-group" xboxrecomp_wiiu_core wiiu_hal_lab "-Wl,--end-group")
 wut_create_rpx(td_pcm_contract)
+
+add_executable(td_tutorial_contract EXCLUDE_FROM_ALL tools/tutorial_contract.c src/td_tutorial.c)
+target_link_libraries(td_tutorial_contract PRIVATE xboxrecomp_wiiu_core)
+target_link_options(td_tutorial_contract PRIVATE -Wl,--wrap=xr_recomp_current -Wl,--wrap=xr_telemetry_note)
+wut_create_rpx(td_tutorial_contract)
