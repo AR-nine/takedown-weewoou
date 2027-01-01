@@ -146,3 +146,11 @@ target_compile_options(td_stop_contract PRIVATE -O2 -g0 -ffunction-sections -fda
 target_link_options(td_stop_contract PRIVATE -Wl,--gc-sections
     -Wl,--wrap=xr_recomp_current -Wl,--wrap=xr_telemetry_note -Wl,--wrap=sub_002FC090)
 wut_create_rpx(td_stop_contract)
+
+# Intercept the dynamically resolved calls in a separate RPX. The packages
+# retain their normal module lookup and have no test dependencies.
+add_executable(td_h264_contract EXCLUDE_FROM_ALL tools/h264_contract.c src/td_h264.c)
+target_include_directories(td_h264_contract PRIVATE src)
+target_link_libraries(td_h264_contract PRIVATE xboxrecomp_wiiu_core)
+target_link_options(td_h264_contract PRIVATE -Wl,--wrap=OSDynLoad_FindExport -Wl,--wrap=xr_telemetry_note)
+wut_create_rpx(td_h264_contract)

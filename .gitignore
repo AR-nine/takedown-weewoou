@@ -36,6 +36,7 @@
 !/src/wma_native.h
 !/tools/check_wma.py
 !/tools/stop_contract.c
+!/tools/h264_contract.c
 
 !/tools/prepare_wiiu_assets.py
 !/src/td_assets.c

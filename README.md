@@ -32,7 +32,18 @@ and copying planes still use CPU time.
 The PC pass indexed 109 movies (40,428 coded frames and 1,898 repeat
 slots). Cemu 2.6 run 651 decoded the intros and `_FEMain.xmv` via H264DEC.
 A corrupt test access unit in run 652 switched to WMV2 at packet 15.
-The console decoder still requires on-device verification.
+On a Wii U the previous build reported `Open rc=01050000` before frame 0.
+The port now queries workspace size, allocates 256-byte aligned work and
+Annex B buffers, calls `InitParam`, registers the output callback and enables
+per-frame output **before** `Open` and `Begin`. Each input is flushed with its
+padding. Check for `td_h264_begin ... output_before_open=1`, advancing cached
+frames and no `td_h264_fallback` in the console log.
+
+Build the separate `td_h264_contract` target and run its RPX in Cemu.
+`sd:/td-h264-order.txt` reports the traced export order and the number of
+failures. Cemu passed 68/68 checks, including two successful starts and
+injected failures at output setup, Open and Begin. Verification of the
+new call order on physical Cafe OS is still pending.
 
 ### Texture dictionaries
 

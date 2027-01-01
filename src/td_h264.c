@@ -9,11 +9,11 @@
 /* No import relocation for h264.rpl. The same WUHB boots on systems
  * without that module or without the per-frame callback API. */
 #define DEC_EXPORTS(X) \
-    X(MemoryRequirement) X(InitParam) X(Open) X(SetParam_FPTR_OUTPUT) \
-    X(SetParam_OUTPUT_PER_FRAME) X(Begin) X(SetBitstream) X(Execute) \
+    X(MemoryRequirement) X(InitParam) X(SetParam_FPTR_OUTPUT) \
+    X(SetParam_OUTPUT_PER_FRAME) X(Open) X(Begin) X(SetBitstream) X(Execute) \
     X(End) X(Close)
 
-enum { SURFACES = 3, INPUT_LIMIT = 2 * 1024 * 1024, PADDING = 256 };
+enum { DEC_ALIGNMENT = 0x100, SURFACES = 3, INPUT_LIMIT = 2 * 1024 * 1024, PADDING = 256 };
 static struct {
     OSDynLoad_Module module;
 #define DECLARE(name) __typeof__(&H264DEC##name) name;
@@ -91,21 +91,30 @@ bool td_h264_begin(unsigned width, unsigned height) {
     dec.width = width;
     dec.height = height;
     dec.capacity = ((width + 255u) & ~255u) * height * 3 / 2;
-    dec.work = MEMAllocFromDefaultHeapEx(bytes, 4096);
-    dec.input = MEMAllocFromDefaultHeapEx(INPUT_LIMIT + PADDING, 4096);
+    dec.work = MEMAllocFromDefaultHeapEx(bytes, DEC_ALIGNMENT);
+    dec.input = MEMAllocFromDefaultHeapEx(INPUT_LIMIT + PADDING, DEC_ALIGNMENT);
     if (!dec.work || !dec.input) return failed("allocation", bytes);
+    if (((uintptr_t)dec.work | (uintptr_t)dec.input) & (DEC_ALIGNMENT-1))
+        return failed("alignment", bytes);
     for (unsigned i = 0; i < SURFACES; ++i) {
         dec.surface[i] = MEMAllocFromDefaultHeapEx(dec.capacity, 4096);
-        if (!dec.surface[i]) return failed("surface", dec.capacity);
+        if (!dec.surface[i] || ((uintptr_t)dec.surface[i] & (DEC_ALIGNMENT-1)))
+            return failed("surface", dec.capacity);
         DCFlushRange(dec.surface[i], dec.capacity);
     }
     CALL(InitParam, bytes, dec.work);
-    CALL(Open, dec.work);
-    dec.opened = true;
+    /* Install both output parameters on the initialized work area.
+     * An Open with no output callback failed on Cafe OS before frame 0. */
     CALL(SetParam_FPTR_OUTPUT, dec.work, output);
     CALL(SetParam_OUTPUT_PER_FRAME, dec.work, 1);
+    CALL(Open, dec.work);
+    dec.opened = true;
     CALL(Begin, dec.work);
     dec.begun = true;
+    static unsigned reports;
+    if (reports++ < 8)
+        xr_telemetry_note("telemetry=td_h264_begin width=%u height=%u work_bytes=%u output_before_open=1",
+                          width, height, bytes);
     return true;
 }
 
