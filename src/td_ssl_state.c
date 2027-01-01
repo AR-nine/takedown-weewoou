@@ -1,0 +1,77 @@
+/* Compile the external mixer in this target without changing its ABI.
+ * Only the port can correlate a paused music voice with game updates. */
+#define xr_apu_clock td_runtime_clock
+#include "xr_apu_mmio.c"
+#undef xr_apu_clock
+
+extern unsigned td_impact_count(void);
+extern unsigned td_update_count(void);
+
+bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
+    if (!td_runtime_clock(a, out)) return false;
+    static unsigned impacts, updates, advancing;
+    static uint64_t flow, hit, last;
+    static bool armed;
+    const unsigned voice=0x46;
+    unsigned particles=td_impact_count(), motion=td_update_count();
+    uint64_t now=out->vp_frames;
+    bool resumed=false;
+    OSLockMutex(&a->lock);
+    if (now<last || now-last>4500) {
+        flow=hit=0;
+        armed=false;
+    }
+    last=now;
+    uint32_t va;
+    if (!voice_addr(a,voice,&va)) {
+        armed=false;
+        flow=0;
+        OSUnlockMutex(&a->lock);
+        return true;
+    }
+    uint32_t state=vg(a,va,NV_PAVS_VOICE_PAR_STATE);
+    bool active=(state & NV_PAVS_VOICE_PAR_STATE_ACTIVE_VOICE)!=0;
+    bool paused=(state & NV_PAVS_VOICE_PAR_STATE_PAUSED)!=0;
+    unsigned n0=a->ssl[voice][0]&255u, n1=a->ssl[voice][1]&255u;
+    PcmStream *s=&a->streams[voice];
+    bool streaming=active && stream_format(vg(a,va,NV_PAVS_VOICE_CFG_FMT));
+    if (!streaming) {
+        flow=0;
+        armed=false;
+    } else if (!paused && (n0>=4 || n1>=4)) flow=now;
+
+    // A primed menu voice has never been playing. A stopped guest does
+    // not advance the race update. Neither should trigger recovery.
+    if (particles!=impacts && flow && now-flow<=4500 && !armed) {
+        hit=now;
+        armed=true;
+        advancing=0;
+    }
+    if (armed && (now-hit>15000 || (!paused && now-hit>3000))) armed=false;
+    if (armed) {
+        if (paused && motion!=updates) ++advancing;
+        else advancing=0;
+        if (advancing>=3 && now-hit>=4500 && !a->voice_lock[voice] &&
+            n0 && n1 && (n0>=4 || n1>=4) && s->seg<(s->bank?n1:n0)) {
+            // Preserve bank ownership, notifier state, segment and phase.
+            vs(a,va,NV_PAVS_VOICE_PAR_STATE,NV_PAVS_VOICE_PAR_STATE_PAUSED,0);
+            resumed=true;
+            armed=false;
+            flow=0;
+        }
+    }
+    impacts=particles;
+    updates=motion;
+#ifdef TD_LAN_STREAM
+    unsigned locked=a->voice_lock[voice], bank=s->bank, seg=s->seg;
+    unsigned cursor=(unsigned)(s->cursor>>16);
+#endif
+    OSUnlockMutex(&a->lock);
+    if (resumed) xr_telemetry_note("telemetry=td_impact_resume voice=0046");
+#ifdef TD_LAN_STREAM
+    xr_telemetry_note("telemetry=td_stream voice=0046 active=%u paused=%u locked=%u "
+                      "a=%u b=%u bank=%u seg=%u cursor=%u impacts=%u updates=%u",
+                      (unsigned)active,(unsigned)paused,locked,n0,n1,bank,seg,cursor,particles,motion);
+#endif
+    return true;
+}

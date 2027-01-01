@@ -166,7 +166,7 @@ larger candidates, `000367C0` accounted for 2,086,741 microseconds
 of self time over 1,128 calls in the 39 reports listing it. These are
 profiled samples, not a speedup measurement or an Espresso benchmark.
 
-The build specializes fingerprinted copies in chunks 0002, 0015, 0086 and 0089
+The build specializes fingerprinted copies in chunks 0002, 0003, 0015, 0017, 0086 and 0089
 outside the repository. The race loop keeps registers local between
 callbacks and unrolls packed float operations into four PowerPC lanes
 with contraction disabled. Checked guest page pointers expire across
@@ -332,8 +332,10 @@ both hooks enabled reached 300 packets, so the hardware cause is unproven.
 
 For a private Cemu build, run
 `python tools/check_ssl.py <core>/src/xr_apu_mmio.c --emit <build>/probe.c`.
-Compile that file with the core include paths and flags, and link the
-object before the core archive in the test executable only. Run
+For the port with impact recovery, use the name `xr_apu_mmio.c` in
+a private output folder and put that folder first on the include path
+for `src/td_ssl_state.c`. This builds the probe and recovery together.
+Link that object before the core archive in the test executable only. Run
 `python tools/check_ssl.py <single-run.log>` after at least 60 seconds
 of racing. Each rolling 30-second window must show packet completions,
 bank completions on stream 0x46 and nonzero contributions from that
@@ -344,3 +346,52 @@ In run 544 (531 race frames), SSL completions rose from 148 to 283,
 voice banks from 107 to 244 and active periods from 75,439 to 151,339.
 A plateau near 178 packets lasted about 26 reports before recovery.
 The probe is absent from both deployment packages.
+
+### Impact audio recovery and race kernels
+
+Run 547 reproduced the stall with both audio hooks already disabled.
+Run 548 recorded an active paused stream with both banks populated and
+no voice lock immediately after the particle pass. Its cursor stayed
+at 1738 in segment 4. Reverting the audio hooks alone was insufficient.
+
+With HLE enabled the port compiles the external mixer in a port-specific
+translation unit. On the one-second clock sample it checks stream 0x46.
+A new particle update shortly after playback arms a ten-second window.
+If the game continues to advance for three paused observations, at least
+three seconds have elapsed, both banks are ready, a bank has at least
+four segments, the current segment is valid and the voice is unlocked,
+the port clears only the pause bit. It preserves the segment, position
+and notifications. This is a heuristic tied to this game, and could
+shorten an intentional effects pause. The LAN package logs `td_stream`
+and both variants log `td_impact_resume` on recovery. A real console
+retest is required. `--active-only` on check_ssl.py is diagnostic and
+excludes intervals crossing a voice stop or restart.
+
+Run 545 recorded 66 translated Top-10 intervals from 300 frames after
+the grid. Times are sampled self time for intervals listing each routine.
+
+| Routine | Work | Calls | Self time (µs) | Run 546 |
+| --- | --- | ---: | ---: | ---: |
+| 0003A840 | Vector comparisons and shuffles | 79,873 | 620,308 | 8/8 |
+| 00044170 | Strided particle vectors and point commands | 576 | 342,411 | 8/8 |
+| 001C7710 | Indexed record traversal and writes | 342 | 10,612 | 8/8 |
+
+001C7710 appeared once in this profile and 23 times in run 539.
+The three functions use fingerprinted local C specialization with
+checked pages. Vector loads fall back on unaligned or crossing accesses.
+Run 546 matched eight samples for all eight generated kernels. The
+shipping builds omit differential replay, timed Top-10 and test input.
+
+Final run 549 completed 1,804 race frames in 362.47 seconds (4.98 FPS).
+Two impact recoveries occurred. The strict mixer test passed all 323
+rolling windows, including eight stream restarts. SSL completions rose
+from 144 to 1,082, nonzero periods from 69,252 to 554,111 and banks from
+97 to 1,032. There were 46 late SSL refills and zero AX underruns.
+This does not establish gapless playback. NV2A accepted 249,621,105
+methods with zero rejects, and GX2 reported no drops or render errors.
+The separate Cemu regression passed 10,111 checks across 11 suites.
+
+On the first roughly 530 race frames, run 544 measured 5.76 FPS and
+85.42 ms weighted guest time, versus 5.44 FPS and 94.41 ms in run 549.
+The new kernels have no demonstrated overall speedup. The final run
+also kept the mixer working through a previous long pause.

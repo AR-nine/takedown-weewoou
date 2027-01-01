@@ -464,9 +464,9 @@ static void td_video_convert(CPUContext *_xr_cpu){
 #include "td_video.inc"
 #undef TD_VIDEO
 
-// Packed scratch vectors in the six-way race update. Each lane is a
+// Packed scratch vectors and strided particle inputs. Each lane is a
 // little-endian guest word. Keep NaN payloads intact even for MOVAPS.
-static inline RecompXmm td_stack_load(CPUContext *c,TdPage *cache,uint32_t va) {
+static inline RecompXmm td_vector_load(CPUContext *c,TdPage *cache,uint32_t va) {
     TdPage page=td_stream_page(c,cache,va);
     unsigned off=va-page.base;
     if (!page.ptr || (off&3u) || off>4096-16) return xr_xmm_load_ctx(c,va);
@@ -483,14 +483,24 @@ static inline void td_stack_store(CPUContext *c,TdPage *cache,uint32_t va,Recomp
     }
     for (unsigned i=0;i<4;i++) store32(page.ptr+off+4*i,v.u[i]);
 }
-#define TD_STACK_LOAD(a) td_stack_load(_xr_cpu,&span_t_esp,(a))
+#define TD_VECTOR_LOAD(cache,a) td_vector_load(_xr_cpu,&(cache),(a))
+#define TD_STACK_LOAD(a) TD_VECTOR_LOAD(span_t_esp,a)
 #define TD_STACK_STORE(a,v) td_stack_store(_xr_cpu,&span_t_esp,(a),(v))
 
 #include "td_kernels.inc"
 #ifdef TD_CHECK
 #include "td_contract.h"
 #else
-#define TD_KERNEL(id) void sub_##id(void) { fast_##id(); }
+// Separate an impact pause from a user pause. Publish no guest pointers.
+#include <stdatomic.h>
+static atomic_uint td_impacts, td_updates;
+unsigned td_impact_count(void) { return atomic_load_explicit(&td_impacts,memory_order_relaxed); }
+unsigned td_update_count(void) { return atomic_load_explicit(&td_updates,memory_order_relaxed); }
+#define TD_KERNEL(id) void sub_##id(void) { \
+    if (0x##id == 0x00044170u) atomic_fetch_add_explicit(&td_impacts,1,memory_order_relaxed); \
+    if (0x##id == 0x00034130u) atomic_fetch_add_explicit(&td_updates,1,memory_order_relaxed); \
+    fast_##id(); \
+}
 #endif
 #include "td_hooks.inc"
 #undef TD_KERNEL

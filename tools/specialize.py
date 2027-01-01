@@ -6,6 +6,9 @@ import sys
 
 # Fingerprints exclude line ending differences and function declarations.
 AUDITED = {
+    "0003A840": "e93e6d4b68ca8f5fe00eacb7172e3ec29ee8e8ab44271593a19f25b1fec2572e",
+    "00044170": "7b3d41bec93a41325ffe2b7403934bce0d15fbaff006f7995665e04b41bd33b3",
+    "001C7710": "984ebe94bf65fc27ba7fb397cfb3c51f56524fe6c06db8bdc266a01bd50d6844",
     "00034130": "04bee662f310910e70b1f85c770c0bd0c1383ea7137bc80259b1380a983d7452",
     "001ADA40": "ad5621a1469c3966942680cd25da163ac54ba8dcee0758a9b0222824f8398268",
     # Preserve original audio callbacks and sample conversion (003065CA,
@@ -20,6 +23,7 @@ AUDITED = {
 
 
 CHUNKS = {
+    "0003A840": 2, "00044170": 3, "001C7710": 17,
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
     "002CD892": 86, "00307617": 89, "0030B61B": 89,
     "0030B817": 89,
@@ -60,7 +64,9 @@ def specialize(body, audit=False, reference=False, traffic=False):
         for reg in ("t_esi", "t_edi", "t_edx", "t_esp", "t_ecx", "t_eax"):
             pat = (r"\bMEM_(READ|WRITE)(S?)(16|32|F)\((" + reg +
                    r"(?: [+-] -?(?:0x[0-9A-Fa-f]+|[0-9]+))?)(?=[,)])")
-            if len(re.findall(pat, body)) < (3 if reg == "t_esi" else 4):
+            # A vector-heavy loop can have few scalar references to ESP.
+            stack_vectors = traffic and reg == "t_esp" and "XMM_MEM(t_esp +" in body
+            if not stack_vectors and len(re.findall(pat, body)) < (3 if reg == "t_esi" else 4):
                 continue
             slot = "span_" + reg
             init += f"TdPage {slot}={{0}};\n"
@@ -69,6 +75,19 @@ def specialize(body, audit=False, reference=False, traffic=False):
     if traffic and "TdPage span_t_esp=" in init:
         body = body.replace("XMM_MEM(t_esp + ", "TD_STACK_LOAD(t_esp + ")
         body = body.replace("XMM_STORE(t_esp + ", "TD_STACK_STORE(t_esp + ")
+
+    if traffic and not reference and "loc_00044170:" in body:
+        # Strided vector pairs can straddle a page. Check each address,
+        # including the negative displacement, and remap on callbacks.
+        init += "TdPage vectors={0};\n"
+        reload += "vectors=(TdPage){0};"
+        body = re.sub(r"XMM_MEM\((t_edi(?: \+ -16)?)\)", r"TD_VECTOR_LOAD(vectors,\1)", body)
+    if traffic and not reference and "loc_001C7710:" in body:
+        # Fixed and indexed records in the same guest work array.
+        init += "TdPage records={0};\n"
+        reload += "records=(TdPage){0};"
+        body = re.sub(r"MEM_WRITE32\(((?:t_eax \+ )?0x752F[0-9A-F]{2}),",
+                      r"TD_STREAM_WRITE32(records,\1,", body)
 
     def edge(m):
         call = m[0]
@@ -148,10 +167,10 @@ def main(src, out):
             unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
             if va in ("00307617", "002CD892"):
                 continue
-            includes.append("static void fast_" + va + "(void){\n" + specialize(body, traffic=chunk in (2, 15)) + "}\n")
+            includes.append("static void fast_" + va + "(void){\n" + specialize(body, traffic=chunk in (2, 3, 15, 17)) + "}\n")
             for tag in ("record", "reference"):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
-                              specialize(body, True, tag == "reference", traffic=chunk in (2, 15)) + "}\n")
+                              specialize(body, True, tag == "reference", traffic=chunk in (2, 3, 15, 17)) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")
         if chunk == 86:
             unit = video(unit, out)

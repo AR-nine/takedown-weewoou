@@ -34,17 +34,26 @@ def instrument(source):
     return source
 
 
-def verify(lines):
+def verify(lines, *, active_only=False):
     samples = []
     race = track = False
     packets = pcm = banks = None
+    idle = False
+    restarts = 0
+    intervals = 0
     for line in lines:
         if "telemetry=heartbeat " in line:
             track |= "crash1.rws" in line
             race |= track and "ident0.awd" in line
             if race and None not in (packets, pcm, banks):
                 ms = int(re.search(r"elapsed_ms=(\d+)", line)[1])
-                samples.append((ms, packets, pcm, banks))
+                samples.append((ms, packets, pcm, banks, idle, restarts))
+        elif line.startswith("telemetry=apu_voice_idle handle=0046"):
+            idle = True
+        elif line.startswith("telemetry=apu_voice_on handle=0046") and "stream_pcm" in line:
+            if race and idle:
+                restarts += 1
+            idle = False
         elif line.startswith("telemetry=apu_clock "):
             packets = int(re.search(r"ssl_packets=(\d+)", line)[1])
         elif line.startswith("telemetry=td_ssl voice=0046 "):
@@ -55,15 +64,25 @@ def verify(lines):
         end = next((x for x in samples if x[0]-start[0] >= 30000), None)
         if not end:
             break
-        if end[0]-start[0] > 33000 or any(a >= b for a, b in zip(start[1:], end[1:])):
+        # Default test stays strict. Diagnostic mode only evaluates
+        # uninterrupted active intervals and requires a full window.
+        if active_only and (start[4] or end[4] or start[5] != end[5]):
+            continue
+        intervals += 1
+        if end[0]-start[0] > 33000 or any(a >= b for a, b in zip(start[1:4], end[1:4])):
             raise ValueError(f"No confirmed stream progress {start} -> {end}")
-    print("elapsed_ms, ssl_packets, active_periods, banks", samples[0], samples[-1])
+    if not intervals:
+        raise ValueError("No complete playback window")
+    print("active-only" if active_only else "strict", intervals, "windows,", restarts, "restarts")
+    print("elapsed_ms, ssl_packets, active_periods, banks", samples[0][:4], samples[-1][:4])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--emit", type=Path, help="generate a private instrumented mixer outside the port")
+    parser.add_argument("--active-only", action="store_true",
+                        help="diagnostic only: exclude explicit voice shutdowns")
     args = parser.parse_args()
     if args.emit:
         if args.emit.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
@@ -71,4 +90,4 @@ if __name__ == "__main__":
         with args.emit.open("x", encoding="utf8") as output:
             output.write(instrument(args.path.read_text(encoding="utf8")))
     else:
-        verify(args.path.read_text(errors="replace").splitlines())
+        verify(args.path.read_text(errors="replace").splitlines(), active_only=args.active_only)

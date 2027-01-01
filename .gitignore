@@ -22,3 +22,4 @@
 !/src/wmv_native.h
 !/tools/build-wmv.sh
 !/tools/check_ssl.py
+!/src/td_ssl_state.c

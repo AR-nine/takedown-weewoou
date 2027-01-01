@@ -105,9 +105,9 @@ static void td_boundary(TdTape *t,CPUContext *c,uint32_t addr,int mode) {
 
 #undef MMX_MEM
 #undef MMX_STORE
-#undef TD_STACK_LOAD
+#undef TD_VECTOR_LOAD
 #undef TD_STACK_STORE
-#define TD_STACK_LOAD(a) TD_GET(a,RecompXmm,td_stack_load(_xr_cpu,&span_t_esp,read_va))
+#define TD_VECTOR_LOAD(cache,a) TD_GET(a,RecompXmm,td_vector_load(_xr_cpu,&(cache),read_va))
 #define TD_STACK_STORE(a,v) TD_PUT(a,v,RecompXmm,td_stack_store(_xr_cpu,&span_t_esp,write_va,output))
 #undef XMM_MEM
 #undef XMM_STORE
