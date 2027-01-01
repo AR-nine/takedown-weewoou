@@ -119,6 +119,34 @@ def paired(body):
     return body
 
 
+def point_writer(body):
+    # Only the live, hash-checked 00044170 producer. Its four runs form
+    # one draw. The register and scratch result still count the omitted
+    # per-run headers, which are replaced with equal-sized tail padding.
+    def choose(before, after, fast):
+        nonlocal body
+        lo = body.index(before) + len(before)
+        hi = body.index(after, lo)
+        body = (body[:lo] + "\n    if (points) {\n        " + fast +
+                "\n    } else {" + body[lo:hi] + "    }\n" + body[hi:])
+
+    choose("    t_edx = t_eax;", "    t_esi = t_ebx + 0x10;",
+           "t_edx += 12;")
+    choose("loc_000441D0: ;", "    TD_STREAM_WRITE32(span_t_esp,t_esp + 0x10, 0);",
+           "TD_STREAM_WRITE32(span_t_esp,t_esp + 0x38,t_edx-4+4*point_runs);")
+    body = body.replace("loc_00044421: ;",
+                        "loc_00044421: ;\n    if (points) goto loc_00044439;")
+    body = body.replace("loc_00044426: ;", """loc_00044426: ;
+    if (points) {
+        t_ecx=TD_STREAM_READ32(span_t_esp,t_esp + 0x38);
+        ++point_runs;
+        goto loc_00044439;
+    }""")
+    choose("    t_eax = MEM_READ32(0x35FB48);", "    POP32(t_esp, t_edi);",
+           "t_edx=td_points_end(points,point_start,t_edx,point_runs);")
+    return body
+
+
 def specialize(body, audit=False, reference=False, traffic=False):
     race = "loc_0017F7E0:" in body or "loc_001AFF70:" in body
     traffic = traffic or race
@@ -176,9 +204,13 @@ def specialize(body, audit=False, reference=False, traffic=False):
         body = re.sub(r"XMM_MEM\((t_edi(?: \+ -16)?)\)", r"TD_VECTOR_LOAD(vectors,\1)", body)
         if not audit:
             # Preserve the last quartet for the translated register/flag tail.
-            init += "TdParticleRange inactive;\n"
+            init += ("TdParticleRange inactive;\n"
+                     "uint8_t *points; uint32_t point_start; unsigned point_runs;\n")
+            body = point_writer(body)
             body = body.replace("loc_00044196: ;", "loc_00044196: ;\n"
-                                "    inactive=td_particle_range(_xr_cpu,t_ebx,t_esp,t_eax);")
+                                "    inactive=td_particle_range(_xr_cpu,t_ebx,t_esp,t_eax);\n"
+                                "    point_start=t_eax; point_runs=0;\n"
+                                "    points=inactive.groups?td_points_begin(_xr_cpu,t_eax):NULL;")
             body = body.replace("loc_000441F1: ;", """loc_000441F1: ; {
     unsigned left=TD_STREAM_READ32(span_t_esp,t_esp+0x1C);
     unsigned skip=td_skip_particles(&inactive,t_esi,left);
@@ -331,6 +363,46 @@ def display(unit, chunk):
     return unit.replace(sig + body, proto + sig + patched)
 
 
+def nonindexed(unit):
+    # Device setup and the first possible ring wrap remain on the
+    # translated paths. Inline skips only a single packed reservation.
+    for va, digest, entry, code in (
+        ("0034FF30", "779f6c6e1a3ca7f0d1469a8f41ad0c367c6bc3d2ac6572b03dfc3afa7869fba6",
+         "0034FF88", """    if (td_arrays(_xr_cpu,esp,eax)) {
+        POP32(esp,edi);
+        POP32(esp,esi);
+        POP32(esp,ebx);
+        esp+=16;
+        return;
+    }
+"""),
+        ("0034FD80", "9a2f8183b9bdf292e34fac0d2cc09c1b3c9598e2f62b67ae40ef4586b26e48dd",
+         "0034FDAC", """    uint32_t td_tail=td_inline(_xr_cpu,ebp,eax);
+    if (td_tail) {
+        eax=td_tail;
+        goto loc_0034FEED;
+    }
+""")):
+        sig = f"void sub_{va}(void)\n{{\n"
+        if unit.count(sig) != 1:
+            raise ValueError(f"Missing draw entry {va}")
+        body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+        if hashlib.sha256(body.encode()).hexdigest() != digest:
+            raise ValueError(f"Changed draw ABI {va}, try -NoHle")
+        start = f"loc_{entry}: ;\n"
+        patched = body.replace(start, start + code)
+        if va == "0034FD80":
+            proto = "extern uint32_t td_inline(CPUContext *,uint32_t,uint32_t);\n"
+            trailer = "    MEM_WRITE32(eax, 0x417FC);\n    MEM_WRITE32(eax + 4, 0);"
+            if body.count(trailer) != 1:
+                raise ValueError("Missing inline draw trailer")
+            patched = patched.replace(trailer, "    if (!td_tail) {\n" + trailer + "\n    }")
+        else:
+            proto = "extern bool td_arrays(CPUContext *,uint32_t,uint32_t);\n"
+        unit = unit.replace(sig + body, proto + sig + patched)
+    return unit
+
+
 def indexed(unit):
     # The sector fast path bypasses this stream check only on clean input.
     setup = unit.split("void sub_00359040(void)\n{\n")
@@ -376,7 +448,8 @@ def main(src, out):
         raise ValueError("Use a private build directory outside the repository and input tree")
     out.mkdir(parents=True, exist_ok=True)
     emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
-    emit(out / "recomp_0094.c", indexed((src / "recomp_0094.c").read_text(encoding="utf-8")))
+    draws = (src / "recomp_0094.c").read_text(encoding="utf-8")
+    emit(out / "recomp_0094.c", nonindexed(indexed(draws)))
     includes = ['#include "recomp_funcs.h"\n']
     checks = []
     hooks = []

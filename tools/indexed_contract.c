@@ -70,6 +70,11 @@ extern bool td_indexed_ready(CPUContext *);
 
 
 
+extern bool td_arrays(CPUContext*,uint32_t,uint32_t);
+extern uint32_t td_inline(CPUContext*,uint32_t,uint32_t);
+extern uint8_t *td_points_begin(CPUContext*,uint32_t);
+extern uint32_t td_points_end(uint8_t*,uint32_t,uint32_t,unsigned);
+
 int main(void){
     WHBProcInit();
     if(!xr_memory_init(&mem))return 1;
@@ -163,6 +168,37 @@ int main(void){
         put(FRAME+4,j>=4?route[j]:0x001d7d29);put(DEVICE+8,4);
         check(!td_indexed_ready(&cpu)&&get(DEVICE)==RING);
     }
+    XrNativeBatch packet;
+    for(unsigned groups=1;groups<=4;groups++){
+        setup(RING,0);put(DEVICE+4,RING+0x10000);
+        uint8_t *dst=td_points_begin(&cpu,RING);
+        unsigned count=400*groups,past=RING+12+count*16;
+        put(past+4*(groups+1),0xcafefeed);
+        unsigned end=td_points_end(dst,RING,past,groups);
+        unsigned span=4+count*4+groups-1;
+        check(dst&&end==RING+4*(span+1)&&get(end)==0xcafefeed&&
+              xr_native_batch(get(RING),mem.ram+RING+4,span,&packet)&&
+              packet.arg==4&&packet.count==count&&packet.prim==1);
+        check(!xr_native_batch(get(RING),mem.ram+RING+4,span-1,&packet));
+        put(end-4,0);check(!xr_native_batch(get(RING),mem.ram+RING+4,span,&packet));
+    }
+    for(unsigned n=256;n<4096;n+=257){
+        setup(RING,0);thread.ebx=DEVICE;
+        put(FRAME+12,0x001d7d49);put(FRAME+16,6);put(FRAME+20,65536-n);put(FRAME+24,n);
+        check(td_arrays(&cpu,FRAME,RING)&&get(RING)==XR_NATIVE_ARRAY_TAG&&
+              xr_native_batch(get(RING),mem.ram+RING+4,(get(DEVICE)-RING-4)/4,&packet)&&
+              packet.arg==65536-n&&packet.count==n);
+        put(DEVICE,RING);put(FRAME+20,65537-n);
+        check(!td_arrays(&cpu,FRAME,RING)&&get(DEVICE)==RING);
+    }
+    setup(RING,4);thread.esi=DEVICE;
+    put(FRAME-20,DEVICE);put(FRAME+4,0x001d7d6e);put(FRAME+8,8);
+    put(FRAME+16,SOURCE+2);put(FRAME+20,24);
+    put(DEVICE+0xbc8,6);put(DEVICE+0xbcc,0);put(DEVICE+0xbd0,-24u);
+    put(DEVICE+0xbd4,6);put(DEVICE+0xc54,1);
+    check(td_inline(&cpu,FRAME,RING)==RING+108&&get(RING)==XR_NATIVE_INLINE_TAG&&
+          xr_native_batch(get(RING),mem.ram+RING+4,28,&packet)&&packet.prim==8&&
+          packet.arg==6&&!memcmp(mem.ram+RING+12,mem.ram+SOURCE+2,96));
     if(WHBMountSdCard()){
         char path[256];
         snprintf(path,sizeof path,"%s/td-indexed.txt",WHBGetSdCardMountPath());

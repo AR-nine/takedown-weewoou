@@ -2,6 +2,9 @@
 #include <stdint.h>
 #include <string.h>
 
+uint8_t *td_points_begin(CPUContext *,uint32_t);
+uint32_t td_points_end(uint8_t *,uint32_t,uint32_t,unsigned);
+
 /* Four LE birth times precede four position/velocity pairs. A particle is
  * expired at exactly now-life and is still unborn at exactly now.
  * Unordered comparisons must retain the ordinary simulator path. */

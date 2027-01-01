@@ -4,6 +4,7 @@ extern _Bool td_renderer_submit(unsigned char *,const unsigned char *,unsigned,
                                 unsigned,unsigned,unsigned,unsigned);
 extern _Bool td_renderer_entry(unsigned,unsigned);
 #include "recomp_types.h"
+#include "xr_indexed_draw.h"
 #include "xr_telemetry.h"
 #include <stdatomic.h>
 #include <string.h>
@@ -178,6 +179,141 @@ uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
 bool td_indexed_ready(CPUContext *cpu) {
     uint32_t top=cpu->thread->frame.esp;
     return top>=4 && submit(cpu,top-4,0,true)!=0;
+}
+
+/* Reserve only ordinary, linear, live DMA. The caller has already
+ * completed stream binding, and remains responsible for publishing PUT. */
+static uint8_t *live_span(CPUContext *cpu,unsigned device,unsigned cursor,
+                          unsigned bytes,uint8_t **state) {
+    if((cursor|device)&3u || cursor<4096 || cursor>UINT32_MAX-bytes ||
+       device<4096 || device>UINT32_MAX-0xc58)return NULL;
+    const uint8_t *global=xr_vector_span(cpu,0x35fb48,4,XR_ACCESS_READ);
+    uint8_t *d=xr_vector_span(cpu,device,12,XR_ACCESS_READ);
+    if(!global || get32(global)!=device || !d || get32(d)!=cursor ||
+       (get32(d+8)&0x1804) || get32(d+4)>UINT32_MAX-0x200 ||
+       cursor+bytes>=get32(d+4)+0x200 ||
+       !xr_vector_span(cpu,device,12,XR_ACCESS_WRITE))return NULL;
+    XrMemory *mem=cpu->thread->memory;
+    uint8_t *out=xr_ram_span(mem,cursor,bytes);
+    if(!out || out+bytes>mem->ram+XR_KERNEL_DATA_BASE ||
+       intersects(out,bytes,d,0xc58) || intersects(out,bytes,global,4) ||
+       intersects(d,0xc58,global,4))return NULL;
+    *state=d;
+    return out;
+}
+
+static bool drawable(unsigned p,unsigned n) {
+    if(!n || n>4095)return false;
+    switch(p) {
+    case 1:return true;
+    case 2:return !(n%2);
+    case 5:return !(n%3);
+    case 6:case 7:return n>=3;
+    case 8:return !(n%4);
+    default:return false;
+    }
+}
+
+/* Device DrawVertices at 0034FF88. A single first/count pair replaces
+ * up to 16 consecutive ranges without changing the reserved DMA size. */
+bool td_arrays(CPUContext *cpu,uint32_t sp,uint32_t cursor) {
+    XrGuestThread *t=cpu->thread;
+    const uint8_t *frame=xr_vector_span(cpu,sp,28,XR_ACCESS_READ);
+    if(!frame)return false;
+    unsigned caller=get32(frame+12),prim=get32(frame+16);
+    unsigned first=get32(frame+20),n=get32(frame+24);
+    if((caller!=0x001d7d49 && caller!=0x001e6483) ||
+       !drawable(prim,n) || first>65536-n)return false;
+    unsigned groups=(n+255)/256,words=4+groups,bytes=4*(words+1);
+    uint8_t *dev,*out=live_span(cpu,t->ebx,cursor,bytes,&dev);
+    if(!out || intersects(frame,28,out,bytes) || intersects(frame,28,dev,12))return false;
+    unsigned meta=xr_mesh_meta(words,prim,n);
+    put32(out,XR_NATIVE_ARRAY_TAG);
+    put32(out+4,meta);
+    put32(out+8,first);
+    memset(out+12,0,bytes-16);
+    put32(out+bytes-4,~meta);
+    t->frame.eax=cursor+bytes;
+    t->ecx=first+256*(groups-1);
+    t->frame.edx=groups==1?prim:0;
+    put32(dev,cursor+bytes);
+    return true;
+}
+
+/* A small packed DrawVerticesUP has exactly one copy run. Scatter
+ * layouts, multiple DMA reservations and the MMX writer retain D3D. */
+uint32_t td_inline(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
+    if(cpu->df || frame<4096+32)return 0;
+    uint8_t *stack=xr_vector_span(cpu,frame-32,56,XR_ACCESS_READ);
+    if(!stack || !xr_vector_span(cpu,frame-32,56,XR_ACCESS_WRITE))return 0;
+    uint8_t *fp=stack+32;
+    unsigned device=get32(fp-20),caller=get32(fp+4),prim=get32(fp+8),n=get32(fp+12);
+    if(device!=cpu->thread->esi || device>UINT32_MAX-0xc58 ||
+       (caller!=0x001d7d6e && caller!=0x001e6292) || !drawable(prim,n))return 0;
+    const uint8_t *layout=xr_vector_span(cpu,device+0xbc8,16,XR_ACCESS_READ);
+    const uint8_t *runs=xr_vector_span(cpu,device+0xc54,4,XR_ACCESS_READ);
+    uint8_t *gap=xr_vector_span(cpu,device+0xbd8,4,XR_ACCESS_WRITE);
+    if(!layout || !runs || !gap || get32(runs)!=1 ||
+       get32(layout+8)+get32(fp+20)!=0)return 0;
+    unsigned stride=get32(layout),source=get32(fp+16)+get32(layout+4);
+    if(!stride || stride>64 || get32(layout+12)!=stride ||
+       n*stride>=128 || source<4096 || (source&3))return 0;
+    unsigned size=n*stride*4,bytes=size+20;
+    XrMemory *mem=cpu->thread->memory;
+    const uint8_t *src=xr_ram_read_span(mem,source,size);
+    uint8_t *dev,*out=live_span(cpu,device,cursor,bytes,&dev);
+    if(!out || !src || src+size>mem->ram+XR_KERNEL_DATA_BASE ||
+       intersects(src,size,out,bytes) || intersects(dev,0xc58,src,size) ||
+       intersects(dev,0xc58,stack,56) || intersects(stack,56,out,bytes) ||
+       intersects(stack,56,src,size))return 0;
+    unsigned meta=xr_mesh_meta(4+n*stride,prim,n);
+    put32(out,XR_NATIVE_INLINE_TAG);
+    put32(out+4,meta);
+    put32(out+8,stride);
+    memcpy(out+12,src,size);
+    put32(out+12+size,0);
+    put32(out+16+size,~meta);
+    /* Preserve the per-call layout fixup and stack/ECX on entry to
+     * 0034FEED. Its original epilogue owns the flag clear and PUT. */
+    put32(gap,0);
+    put32(dev+8,get32(dev+8)|0x800);
+    put32(fp-16,device+0xbd4);
+    put32(fp-12,0);
+    put32(fp-8,n);
+    put32(fp-4,1);
+    put32(fp+8,source+size);
+    put32(fp+12,0);
+    put32(fp+16,cursor+bytes-8);
+    put32(fp+20,n<=16?16:2047/stride);
+    cpu->thread->ecx=0;
+    return cursor+bytes-8;
+}
+
+/* 00044170 writes all four groups into a single checked reservation.
+ * The simulation emits only packed XYZ/color. Reuse the original group
+ * header space as padding, keeping every subsequent DMA offset intact. */
+uint8_t *td_points_begin(CPUContext *cpu,uint32_t cursor) {
+    const uint8_t *global=xr_vector_span(cpu,0x35fb48,4,XR_ACCESS_READ);
+    uint8_t *dev;
+    return global?live_span(cpu,get32(global),cursor,0x1908*4,&dev):NULL;
+}
+
+uint32_t td_points_end(uint8_t *dst,uint32_t start,uint32_t past,unsigned runs) {
+    if(!dst || runs>4 || past-start<12 || past-start>12+16*1600 ||
+       (past-start-12)%16 || (!runs)!=(past-start==12))return start;
+    if(!runs) {
+        put32(dst,0x417fc);put32(dst+4,1);
+        put32(dst+8,0x417fc);put32(dst+12,0);
+        return start+16;
+    }
+    unsigned n=(past-start-12)/16,words=3+4*n+runs;
+    unsigned meta=xr_mesh_meta(words,1,n);
+    put32(dst,XR_NATIVE_INLINE_TAG);
+    put32(dst+4,meta);
+    put32(dst+8,4);
+    memset(dst+12+16*n,0,4*runs);
+    put32(dst+4*words,~meta);
+    return start+4*words+4;
 }
 
 void td_indexed_check(CPUContext *cpu,uint32_t frame,uint32_t end) {
