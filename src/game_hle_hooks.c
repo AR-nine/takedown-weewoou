@@ -540,6 +540,41 @@ unsigned td_corner_mask(const RecompXmm *planes, RecompXmm v) {
     return XMM_MOVEMASK(distance);
 }
 
+/* Row times 4x4, two output columns per pair. Keep four separately
+ * rounded multiplies and three left-associated adds, including the last
+ * product. No fused multiply-add or dependency on a guest PSQ register. */
+static inline void td_matrix_row(RecompXmm *out,const float a[4],const float b[4][4]){
+#pragma GCC unroll 2
+    for(unsigned k=0;k<4;k+=2){
+#ifdef ESPRESSO
+        float lo,hi;
+        __asm__ (
+            ".machine push\n\t.machine gekko\n\t"
+            "ps_merge00 %0,%6,%7\n\t"
+            "ps_merge00 %1,%8,%9\n\t"
+            "ps_muls0 %0,%0,%2\n\t"
+            "ps_muls0 %1,%1,%3\n\t"
+            "ps_add %0,%0,%1\n\t"
+            "ps_merge00 %1,%10,%11\n\t"
+            "ps_muls0 %1,%1,%4\n\t"
+            "ps_add %0,%0,%1\n\t"
+            "ps_merge00 %1,%12,%13\n\t"
+            "ps_muls0 %1,%1,%5\n\t"
+            "ps_add %0,%0,%1\n\t"
+            "ps_merge11 %1,%0,%0\n\t.machine pop"
+            : "=&f"(lo),"=&f"(hi)
+            : "f"(a[0]),"f"(a[1]),"f"(a[2]),"f"(a[3]),
+              "f"(b[0][k]),"f"(b[0][k+1]),"f"(b[1][k]),"f"(b[1][k+1]),
+              "f"(b[2][k]),"f"(b[2][k+1]),"f"(b[3][k]),"f"(b[3][k+1]));
+        out->f[k]=lo;
+        out->f[k+1]=hi;
+#else
+        for(unsigned j=k;j<k+2;j++)
+            out->f[j]=((a[0]*b[0][j]+a[1]*b[1][j])+a[2]*b[2][j])+a[3]*b[3][j];
+#endif
+    }
+}
+
 #include "td_kernels.inc"
 // Separate an impact pause from a user pause. Publish no guest pointers.
 #include <stdatomic.h>
@@ -610,7 +645,7 @@ static inline void td_game_event(unsigned id) {
     if (id==0x00044170u) atomic_fetch_add_explicit(&td_impacts,1,memory_order_relaxed);
     if (id==0x00034130u) atomic_fetch_add_explicit(&td_updates,1,memory_order_relaxed);
 }
-#ifdef TD_CHECK
+#if defined(TD_CHECK) || defined(TD_RACE_CHECK)
 #include "td_contract.h"
 #else
 #define TD_KERNEL(id) void sub_##id(void) { \

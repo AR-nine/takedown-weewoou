@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 
 RACE = {
+    "001CF153",
     "001B23F0", "001B0F00", "001B1050", "000367C0",
     "00034130", "001ADA40", "0003A840", "00044170", "001C7710",
 }
@@ -33,7 +34,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--native-wma", action="store_true",
-                        help="require all nine race hooks when native WMAv2 bypasses guest audio")
+                        help="require all race hooks when native WMAv2 bypasses guest audio")
     args = parser.parse_args()
     required = RACE if args.native_wma else KERNELS
     with args.log.open(encoding="utf-8", errors="replace") as stream:
