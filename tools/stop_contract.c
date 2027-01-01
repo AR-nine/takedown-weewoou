@@ -52,6 +52,9 @@ int main(void) {
     thread.memory = &memory;
     thread.kthread = 0x7a0800;
     cpu.thread = &thread;
+    /* This fixture wraps xr_recomp_current instead of attaching a guest. */
+    cpu.scalar_ram = memory.ram;
+    cpu.scalar_rights = memory.page_protect;
     store(SP,4,0x2F4B40);
     store(SP+4,4,SP+56);
     store(SP+16,4,0x2F570D);

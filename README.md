@@ -1,12 +1,64 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 2e5c26b). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 617e841). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
 - `takedown_weewoou.wuhb` uses physical controllers only.
 - `takedown_lan.wuhb` starts an unattended diagnostic drive. Leave the pads neutral when launching. Any button or either stick beyond a radial 10% dead zone on the GamePad or any of four Pro channels cancels automation on the next input scan for the rest of the process. Restart the app to rearm. The LAN receiver shows `td_pilot manual=1` on takeover.
 - The driver watches successful resource opens, pulses Start/A through skippable movies and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
+
+## SSL recovery and guest memory on Espresso
+
+Rebuild the port and runtime together when upgrading to core `617e841`.
+The attached CPU context now stores the RAM and protection-table bases.
+The DirectSound stop fixture sets up those same fields on its synthetic
+context. Keep the previous core and port binaries together if rolling back.
+
+For voice `0046` a steady cursor alone does not identify a bad packet.
+Check `telemetry=ssl_segment` for the descriptor address, length, reason
+and bank. The mixer skips invalid segments and watches for a stalled cursor
+while the voice can advance. For a bad final segment in A, a ready B can
+supply the next samples as soon as AX accepts the mix. A rejected mix
+must leave the completion pending. The contract starts at cursor 33 with
+one A segment and seven B segments and checks the actual B samples.
+
+The 97 generated translation units use `-O3 -mcpu=750 -mtune=750`,
+`-fomit-frame-pointer -fno-fast-math -ffp-contract=off`. SSE comparisons
+depend on NaNs and signed zero. Avoid applying the video library's fast
+math options to the guest CPU. For one aligned read in `sub_00772C58`,
+the path from the preceding call through the first `lwbrx` shrank from
+33 instructions to 22. The release RPX text section grew from 42,551,284
+to 83,265,284 bytes. Check startup and memory headroom on hardware.
+
+### Cemu 2.6 validation with core 617e841
+
+All 10,308 checks passed in 12 suites, including the 13 DirectSound
+stop checks. The manual package booted and presented 710 frames in a
+short run. Both binaries reported `top10=off`. Only the LAN binary
+linked the input driver and takeover code.
+
+The LAN driver completed 2,221 race frames on `crash1.rws`. The run
+presented 5,482 frames in total, accepted 335,209,637 NV2A commands
+and recorded zero rejections, render errors, dropped frames or AX
+underruns. SSL advanced from 413 to 421 packets across frames 4,243
+through 4,263. The log showed an impact resume, EOF for track 22 and
+an open for track 38. The last sample showed an active voice and 944
+SSL packets. Only the contract deliberately injected a bad segment.
+
+| Cemu measurement | Previous run | This build |
+| --- | ---: | ---: |
+| FPS over roughly 2,200 race frames | 6.80 | 7.05 |
+| FPS over race frames 300–2,100 | 6.65 | 7.14 |
+| Guest CPU ms/frame over race frames 300–2,100 | 61.50 | 43.44 |
+| SSL starvation events over the full run | 43 | 80 |
+
+Race positions are relative to pilot phase 6. FPS uses presented-frame
+and elapsed-time deltas between heartbeats. Guest time weights the
+runtime samples by `profile_frames` using the queued frame counter.
+The runs used different tracks for music and encountered different
+collisions. The higher SSL starvation count warrants further testing.
+Verify sustained playback and performance separately on a physical Wii U.
 
 ## Sound bank loading and DirectSound stop diagnostics
 

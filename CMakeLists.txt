@@ -67,7 +67,14 @@ if(TD_WMA_CHECK AND NOT wma)
 endif()
 target_include_directories(port_guest PRIVATE "${GUEST_DIR}" "${XBOXRECOMP_DIR}/src/apu")
 target_link_libraries(port_guest PRIVATE ${runtime_libs})
-target_compile_options(port_guest PRIVATE -O2)
+# Generated comparisons rely on unordered NaNs, negative zero and the
+# original SSE rounding points. Fast math is confined to the video library.
+set_property(SOURCE ${chunks} APPEND PROPERTY COMPILE_OPTIONS
+    -O3 -mcpu=750 -mtune=750 -fomit-frame-pointer -fno-fast-math -ffp-contract=off
+    "$<$<CONFIG:Release>:-g0>")
+set_property(SOURCE src/game_hle_hooks.c APPEND PROPERTY COMPILE_OPTIONS
+    -mcpu=750 -mtune=750 -fomit-frame-pointer -fno-fast-math -ffp-contract=off
+    "$<$<CONFIG:Release>:-g0>")
 
 # Large RPX files need nearby CRT sections for the PowerPC branch range.
 set(wut_share "$ENV{DEVKITPRO}/wut/share")
