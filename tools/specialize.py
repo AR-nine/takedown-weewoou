@@ -15,11 +15,15 @@ WMA = {
     "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
 }
 
-MATH = {"001D7040": "draw_state", "00011640": "normalize", "001B0FE0": "face_normal",
-        "001AD5E0": "visibility", "001B0F00": "point", "001B1050": "triangle", "001B23F0": "planes",
-        "001CF153": "matrix", "001B2940": "grid"}
+MATH = {"000116A0": "native/td_copy", "00013C60": "native/td_dot", "000340E0": "native/td_lerp",
+        "001D7040": "td_draw_state", "00011640": "td_normalize", "001B0FE0": "td_face_normal",
+        "001AD5E0": "td_visibility", "001B0F00": "td_point", "001B1050": "td_triangle", "001B23F0": "td_planes",
+        "001CF153": "td_matrix", "001B2940": "td_grid"}
 
 AUDITED = {
+    "000116A0": "70bb47e0d95bb281c6bc67544d512f4ea001a07ffaf8150a68d975842838a23f",
+    "00013C60": "b774ce9e59c4cb5afd1fafc84119b2a39cabaf99b4d50fae63fd95f9fefff917",
+    "000340E0": "0745301646a84adcdeab1cf925bf9c0357063e8ffa32e6380f1d3724f8e6fbbc",
     "001D7040": "94f2b64740eb91f7e6d3ba778fad1922a815cf69c424bba256aabc399df0a77d",
     "00011640": "3ade6c6ef2d0b2b6101f4a7722e7d7e0f159826e10cb1588791417de1cff467d",
     "001B0FE0": "93166e2e1fcba646855cb1e4d9a4989fc3ed21a5103f9d742ad41f604069ba47",
@@ -52,7 +56,8 @@ AUDITED = {
 CHUNKS = {
     "0017F7E0": 14, "001AFF70": 16,
     "0003FA20": 2,
-    **{va: {"001D7040": 19, "00011640": 0, "001CF153": 18, "001AD5E0": 15}.get(va, 16) for va in MATH},
+    **{va: {"000116A0": 0, "00013C60": 0, "000340E0": 2,
+            "001D7040": 19, "00011640": 0, "001CF153": 18, "001AD5E0": 15}.get(va, 16) for va in MATH},
     **{va: 89 for va in WMA},
     "0003A840": 2, "00044170": 3, "001C7710": 17,
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
@@ -164,6 +169,20 @@ def specialize(body, audit=False, reference=False, traffic=False):
         init += "TdPage vectors={0};\n"
         reload += "vectors=(TdPage){0};"
         body = re.sub(r"XMM_MEM\((t_edi(?: \+ -16)?)\)", r"TD_VECTOR_LOAD(vectors,\1)", body)
+        if not audit:
+            # Preserve the last quartet for the translated register/flag tail.
+            init += "TdParticleRange inactive;\n"
+            body = body.replace("loc_00044196: ;", "loc_00044196: ;\n"
+                                "    inactive=td_particle_range(_xr_cpu,t_ebx,t_esp,t_eax);")
+            body = body.replace("loc_000441F1: ;", """loc_000441F1: ; {
+    unsigned left=TD_STREAM_READ32(span_t_esp,t_esp+0x1C);
+    unsigned skip=td_skip_particles(&inactive,t_esi,left);
+    if (skip) {
+        t_esi+=skip*0x90u;
+        TD_STREAM_WRITE32(span_t_esp,t_esp+0x18,t_esi);
+        TD_STREAM_WRITE32(span_t_esp,t_esp+0x1C,left-skip);
+    }
+}""")
     if traffic and not reference and "loc_001C7710:" in body:
         # Fixed and indexed records in the same guest work array.
         init += "TdPage records={0};\n"
@@ -179,6 +198,10 @@ def specialize(body, audit=False, reference=False, traffic=False):
              "001B23F0" if "loc_001AD5E0:" in body else None)
     def edge(m):
         call = m[0]
+        if not audit and "loc_00034130:" in body:
+            for leaf in ("000116A0", "00013C60", "000340E0"):
+                if call == f"RECOMP_ABI_CALL(0x{leaf}u, sub_{leaf});":
+                    call = f"TD_MATH_CHILD({leaf});"
         if child and call == f"RECOMP_ABI_CALL(0x{child}u, sub_{child});":
             mode = "reference" if reference else "record" if audit else "fast"
             call = f"{mode}_{child}({'tape' if audit else ''});"
@@ -357,8 +380,8 @@ def main(src, out):
             if va in MATH:
                 # Include the same hand-written kernel under the live and
                 # recording accessors. Replay uses the original translation.
-                header = f'#include "td_{MATH[va]}.h"\n'
-                mode = f"TD_{MATH[va].upper()}_RECORD"
+                header = f'#include "{MATH[va]}.h"\n'
+                mode = f"{Path(MATH[va]).name.upper()}_RECORD"
                 includes.append(header)
                 checks.append(f"#define {mode} 1\n{header}#undef {mode}\n")
             else:

@@ -757,7 +757,14 @@ static inline RecompXmm td_ps_interleave(unsigned first,RecompXmm a,RecompXmm b)
 /* Generated parents precede their inlined math helpers in VA order. */
 static void fast_001CF153(void);
 static void fast_001B23F0(void);
+#include "native/td_particles.h"
+#ifdef TD_RACE_CHECK
+#define TD_MATH_CHILD(id) sub_##id()
+#else
+#define TD_MATH_CHILD(id) fast_##id()
+#endif
 #include "td_kernels.inc"
+#undef TD_MATH_CHILD
 // Separate an impact pause from a user pause. Publish no guest pointers.
 #include <stdatomic.h>
 static atomic_uint td_impacts, td_updates;

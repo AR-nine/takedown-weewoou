@@ -2,6 +2,7 @@
  * odd U16 tail and spans crossing page boundaries. No title data. */
 #include "recomp_types.h"
 #include "xr_indexed_draw.h"
+#include "../src/native/td_particles.h"
 #include <whb/proc.h>
 #include <whb/sdcard.h>
 #include <stdio.h>
@@ -52,6 +53,29 @@ int main(void){
     WHBProcInit();
     if(!xr_memory_init(&mem))return 1;
     thread.memory=&mem;thread.edi=0xdeadbeef;cpu.thread=&thread;
+    /* At t=10 and life=2, the open interval (8,10) is live.
+     * Vary the first live lane and confirm the exact quartet boundary. */
+    enum { EMITTER=0x40000, PARAM=0x51000, STACK=0x52000 };
+    put(EMITTER+0xe110,PARAM);
+    put(PARAM+12,0x40000000);
+    put(STACK+60,0x41200000);
+    TdParticleRange particles=td_particle_range(&cpu,EMITTER,STACK,RING);
+    for(unsigned i=0;i<100;i++) {
+        unsigned group=EMITTER+16+144*i;
+        put(group,0x41000000);
+        put(group+4,0x41200000);
+        for(unsigned lane=0;lane<4;lane++) {
+            unsigned old=get(group+4*lane);
+            put(group+4*lane,0x41100000);
+            check(td_skip_particles(&particles,EMITTER+16,100)==i);
+            put(group+4*lane,old);
+        }
+    }
+    check(td_skip_particles(&particles,EMITTER+16,100)==99);
+    check(!td_skip_particles(&particles,EMITTER+16,1));
+    check(!td_skip_particles(&particles,EMITTER+16,101));
+    check(!td_particle_range(&cpu,EMITTER,STACK,EMITTER+16).groups);
+    check(!td_particle_range(&cpu,EMITTER,EMITTER+16,RING).groups);
     for(unsigned i=0;i<2*XR_INDEX_LIMIT;i++)mem.ram[SOURCE+i]=(uint8_t)(i*37u+i/83);
     for(unsigned align=0;align<8;align++)
         for(unsigned n=3;n<=XR_INDEX_LIMIT;n++)check(verify(RING+align*4,n));

@@ -65,3 +65,8 @@ wiiu_cache/
 !/tools/prepare_textures.py
 !/src/td_textures.c
 !/tools/test_preparation.py
+!/src/native/
+!/src/native/td_copy.h
+!/src/native/td_dot.h
+!/src/native/td_lerp.h
+!/src/native/td_particles.h
