@@ -90,6 +90,14 @@ static void native_cases(unsigned va){
         }
         put(SP,0xabcdef00);put(SP+4,M);put(SP+8,V);
         switch(va){
+            case 0x001066a0:
+                thread.ecx=P;put(P+0x204,M);put(SP+4,V);
+                if(k==1)thread.frame.eax=V;
+                break;
+            case 0x00106590:
+                thread.frame.eax=P;put(P+0x204,M);
+                put(SP+4,k?D:V);put(SP+8,V);put(SP+12,V+16);
+                break;
             case 0x00011570:
                 if(k==0)put(M,0x80000000);
                 if(k==1)put(M+4,0x7fc01234);
@@ -250,6 +258,7 @@ int main(void){
     if(pages&&nt&&xr_thread_guest_init(&thread,&mem,pages,65536,0,0,0)&&
        xr_recomp_attach(&cpu,&thread,&imports,NULL)){
         native_cases(0x00011570);native_cases(0x00031330);
+        native_cases(0x001066A0);native_cases(0x00106590);
         check(xr_recomp_detach(&cpu));
     }else check(false);
     if(nt)xr_nt_destroy(nt);

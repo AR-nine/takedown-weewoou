@@ -81,3 +81,5 @@ wiiu_cache/
 !/src/native/math/td_sign.h
 !/src/native/math/td_direction.h
 !/tools/native_contract.c
+!/src/native/physics/td_velocity.h
+!/src/native/physics/td_torque.h
