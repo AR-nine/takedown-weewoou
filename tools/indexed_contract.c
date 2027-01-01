@@ -75,6 +75,48 @@ extern uint32_t td_inline(CPUContext*,uint32_t,uint32_t);
 extern uint8_t *td_points_begin(CPUContext*,uint32_t);
 extern uint32_t td_points_end(uint8_t*,uint32_t,uint32_t,unsigned);
 
+#ifdef TD_NATIVE_FIXTURE
+extern bool td_fixture(unsigned,bool);
+enum { BASE=0x60000, P=BASE+0x800, M=BASE+0x1000, V=BASE+0x1100,
+       D=BASE+0x1200, SP=BASE+0x3000, AREA=0x4000 };
+static unsigned mismatched;
+static void native_cases(unsigned va){
+    static unsigned char seed[AREA], result[AREA];
+    for(unsigned k=0;k<8;k++){
+        thread.frame.esp=SP;thread.frame.eax=D;
+        for(unsigned j=0;j<AREA;j+=4){
+            float f=((int)((j*13+k*67)%101)-50)*.03125f;
+            unsigned u;memcpy(&u,&f,4);put(BASE+j,u);
+        }
+        put(SP,0xabcdef00);put(SP+4,M);put(SP+8,V);
+        switch(va){
+            case 0x00011570:
+                if(k==0)put(M,0x80000000);
+                if(k==1)put(M+4,0x7fc01234);
+                if(k==2)thread.frame.eax=M;
+                break;
+            case 0x00031330:
+                if(k==0)thread.frame.eax=V;
+                if(k==1)thread.frame.eax=M;
+                break;
+        }
+        XrGuestThread initial=thread;
+        CPUContext regs=cpu;
+        memcpy(seed,mem.ram+BASE,AREA);
+        bool oracle=td_fixture(va,false);
+        XrGuestThread expected=thread;
+        CPUContext target=cpu;
+        memcpy(result,mem.ram+BASE,AREA);
+        memcpy(mem.ram+BASE,seed,AREA);
+        thread=initial;cpu=regs;
+        bool ran=td_fixture(va,true);
+        bool ok=oracle&&ran&&!memcmp(result,mem.ram+BASE,AREA)&&
+                !memcmp(&thread,&expected,sizeof thread)&&!memcmp(&cpu,&target,sizeof cpu);
+        if(!ok&&!mismatched)mismatched=va;
+        check(ok);
+    }
+}
+#endif
 int main(void){
     WHBProcInit();
     if(!xr_memory_init(&mem))return 1;
@@ -199,11 +241,29 @@ int main(void){
     check(td_inline(&cpu,FRAME,RING)==RING+108&&get(RING)==XR_NATIVE_INLINE_TAG&&
           xr_native_batch(get(RING),mem.ram+RING+4,28,&packet)&&packet.prim==8&&
           packet.arg==6&&!memcmp(mem.ram+RING+12,mem.ram+SOURCE+2,96));
+#ifdef TD_NATIVE_FIXTURE
+    XrGuestPages *pages=xr_pages_create(&mem,0x200000,0x200000);
+    XrMounts mounts={".",".",".","."};
+    XrNt *nt=xr_nt_create(&mounts);
+    XrImports imports={&mem,nt,pages};
+    memset(&thread,0,sizeof thread);
+    if(pages&&nt&&xr_thread_guest_init(&thread,&mem,pages,65536,0,0,0)&&
+       xr_recomp_attach(&cpu,&thread,&imports,NULL)){
+        native_cases(0x00011570);native_cases(0x00031330);
+        check(xr_recomp_detach(&cpu));
+    }else check(false);
+    if(nt)xr_nt_destroy(nt);
+    if(pages)xr_pages_destroy(pages);
+#endif
     if(WHBMountSdCard()){
         char path[256];
         snprintf(path,sizeof path,"%s/td-indexed.txt",WHBGetSdCardMountPath());
         FILE *out=fopen(path,"w");
-        if(out){fprintf(out,"checks=%u\nfail=%u\n",checks,failed);fclose(out);}
+        if(out){fprintf(out,"checks=%u\nfail=%u\n",checks,failed);
+#ifdef TD_NATIVE_FIXTURE
+            fprintf(out,"first_mismatch=%08x\n",mismatched);
+#endif
+            fclose(out);}
         WHBUnmountSdCard();
     }
     WHBProcShutdown();

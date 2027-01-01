@@ -15,13 +15,16 @@ WMA = {
     "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
 }
 
-MATH = {"00013CA0": "native/physics/td_transform", "001B2230": "native/physics/td_ray", "001B24A0": "native/physics/td_nearest",
+MATH = {"00011570": "native/math/td_sign", "00031330": "native/math/td_direction",
+        "00013CA0": "native/physics/td_transform", "001B2230": "native/physics/td_ray", "001B24A0": "native/physics/td_nearest",
         "000116A0": "native/td_copy", "00013C60": "native/td_dot", "000340E0": "native/td_lerp",
         "001D7040": "td_draw_state", "00011640": "td_normalize", "001B0FE0": "td_face_normal",
         "001AD5E0": "td_visibility", "001B0F00": "td_point", "001B1050": "td_triangle", "001B23F0": "td_planes",
         "001CF153": "td_matrix", "001B2940": "td_grid"}
 
 AUDITED = {
+    "00011570": "b8fc86b3e9db4391c482165f22605c93da5c2282c7304a463cc5b15f7a4fafe2",
+    "00031330": "6560944240aefa91abaf3353e36ade5493161a2fde0809c71a03a8c4bab2b2f9",
     "00013CA0": "39234dc6ff278b9516b0c2e906d4af9320ae0214b2da6b0879a36e67feaa9224",
     "001B2230": "0ca5f1443348122099e66c617eac8b23e68647d3c9fdd2e2628a8de083422b4f",
     "001B24A0": "00b99543c7f5dbbb9c0ab1051ca02c75e3a2242e69f9185a0683f89e8741b551",
@@ -60,7 +63,8 @@ AUDITED = {
 CHUNKS = {
     "0017F7E0": 14, "001AFF70": 16,
     "0003FA20": 2,
-    **{va: {"00013CA0": 0, "001B2230": 16, "001B24A0": 16,
+    **{va: {"00011570": 0, "00031330": 2,
+            "00013CA0": 0, "001B2230": 16, "001B24A0": 16,
             "000116A0": 0, "00013C60": 0, "000340E0": 2,
             "001D7040": 19, "00011640": 0, "001CF153": 18, "001AD5E0": 15}.get(va, 16) for va in MATH},
     **{va: 89 for va in WMA},
@@ -452,6 +456,9 @@ def main(src, out):
     emit(out / "recomp_0094.c", nonindexed(indexed(draws)))
     includes = ['#include "recomp_funcs.h"\n']
     checks = []
+    # Generate independent reference functions only in the private tree.
+    # The test binary never links the game or calls into its main loop.
+    fixtures = ['#include "recomp_funcs.h"\n#include "native/td_dot.h"\n']
     hooks = []
     if AUDITED.keys() != CHUNKS.keys():
         raise ValueError("Missing HLE chunk mapping")
@@ -476,6 +483,9 @@ def main(src, out):
                 header = f'#include "{MATH[va]}.h"\n'
                 mode = f"{Path(MATH[va]).name.upper()}_RECORD"
                 includes.append(header)
+                if va in {"00011570", "00031330"}:
+                    fixtures.append(header)
+                    fixtures.append("static __attribute__((noinline,optimize(\"O1\"))) void oracle_" + va + "(void){\n" + body + "}\n")
                 checks.append(f"#define {mode} 1\n{header}#undef {mode}\n")
             else:
                 includes.append("static void fast_" + va + "(void){\n" + specialize(body, traffic=chunk in (2, 3, 15, 17)) + "}\n")
@@ -496,6 +506,7 @@ def main(src, out):
             unit = video(unit, out)
         emit(out / name, unit)
     emit(out / "td_kernels.inc", "".join(includes))
+    emit(out / "td_fixtures.inc", "".join(fixtures))
     emit(out / "td_checks.inc", "".join(checks))
     emit(out / "td_hooks.inc", "".join(hooks))
 

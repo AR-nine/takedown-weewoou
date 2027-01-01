@@ -77,3 +77,7 @@ wiiu_cache/
 !/src/native/physics/td_ray.h
 !/src/native/physics/td_nearest.h
 !/tools/check_geometry.py
+!/src/native/math/
+!/src/native/math/td_sign.h
+!/src/native/math/td_direction.h
+!/tools/native_contract.c

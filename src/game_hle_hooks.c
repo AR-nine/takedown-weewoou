@@ -763,6 +763,9 @@ static void fast_001B23F0(void);
 #else
 #define TD_MATH_CHILD(id) fast_##id()
 #endif
+#ifdef TD_NATIVE_FIXTURE
+#include "td_fixtures.inc"
+#else
 #include "td_kernels.inc"
 #undef TD_MATH_CHILD
 // Separate an impact pause from a user pause. Publish no guest pointers.
@@ -866,3 +869,4 @@ bool game_hle_hooks(void) {
     return true;
 #endif
 }
+#endif /* !TD_NATIVE_FIXTURE */
