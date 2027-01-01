@@ -6,7 +6,7 @@ import re
 import struct
 import sys
 
-TIMERS = ("guest_us", "nv2a_us", "vsh_interp_us", "vtx_unpack_us", "vtx_submit_us")
+TIMERS = ("guest_us", "nv2a_us", "vsh_interp_us", "vtx_unpack_us", "vtx_submit_us", "gx2_us")
 REPLAY = {"000116a0", "00013c60", "000340e0", "00013ca0", "001b2230", "001b24a0"}
 
 
@@ -19,7 +19,7 @@ def f32(value):
     return struct.unpack(">f", bytes.fromhex(value))[0]
 
 
-def check(path, mode):
+def check(path, mode, dual=False, resume=False):
     # Use a single, ordered local log. Missing UDP messages make a network
     # capture unsuitable for asserting that every counter was reported.
     groups = {"drive": [], "impact": [], "after": []}
@@ -29,6 +29,8 @@ def check(path, mode):
     previous = None
     start = None
     boots = 0
+    paused = exited = False
+    resume_cursor = None
     with path.open(encoding="utf-8", errors="replace") as log:
         for number, line in enumerate(log, 1):
             require(not line.startswith("error="), f"runtime error at line {number}")
@@ -42,6 +44,7 @@ def check(path, mode):
             if event in ("nv2a_walk_rejected", "nv2a_draw_rejected", "mem_fault"):
                 raise ValueError(f"{event} at line {number}")
             if event not in ("td_pilot", "td_camera", "td_projection", "gx2_hd", "nv2a_worker",
+                             "gx2_rear", "gx2_aperture", "td_radio_resume", "gx2_batch",
                              "gx2_direct", "gx2_stream80", "gx2_points", "gx2_skin", "td_stream",
                              "runtime_progress", "heartbeat", "gx2_frames", "ax_output", "kernel_check"):
                 continue
@@ -52,6 +55,32 @@ def check(path, mode):
                     samples.add(v["va"].lower())
             if event == "td_pilot" and v.get("phase") == "6" and start is None:
                 start = int(v["presented"])
+            if event == "gx2_batch" and int(v["draws"]) > 0:
+                seen.add("batch" + v["inline"])
+            if start is not None:
+                if event == "gx2_aperture" and v["lines"] == "448" and v["centered"] == "16":
+                    seen.add("aperture")
+                if event == "gx2_rear" and int(v["heading"], 16) and int(v["faces"]) in (1, 2):
+                    seen.add("rear")
+                if event == "td_radio_resume" and paused and v.get("camera_exit") == "1":
+                    exited = v["held"] == "0" and v["player"] in ("1", "2")
+                    resume_cursor = None
+                if event == "td_stream" and v.get("voice") == "0046":
+                    if v["active"] == "0":
+                        paused = exited = False
+                        resume_cursor = None
+                    elif v["paused"] == "1":
+                        if not paused:
+                            exited = False
+                        paused = True
+                        resume_cursor = None
+                    elif exited:
+                        pos = tuple(v[k] for k in ("bank", "seg", "cursor"))
+                        if resume_cursor is not None and resume_cursor != pos:
+                            seen.add("radio")
+                        resume_cursor = pos
+                    else:
+                        paused = False
             if event == "td_projection":
                 require(math.isclose(f32(v["aspect"]), 16/9, rel_tol=1e-5), "wrong lens aspect")
                 seen.add("projection")
@@ -93,6 +122,10 @@ def check(path, mode):
         expected |= {"mesh", "deformation"}
     if mode == "final":
         expected.add("arena")
+    if dual:
+        expected |= {"aperture", "rear", "batch1"}
+    if resume:
+        expected.add("radio")
     if mode == "replay":
         require(REPLAY <= samples, f"missing samples {sorted(REPLAY - samples)}")
     require(expected <= seen, f"missing events {sorted(expected - seen)}")
@@ -117,8 +150,10 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("log", type=Path)
     cli.add_argument("--mode", choices=("final", "replay", "baseline"), default="final")
+    cli.add_argument("--dual", action="store_true", help="require centered TV crop, rear DRC and inline batches")
+    cli.add_argument("--resume", action="store_true", help="require voice motion after a camera exit")
     args = cli.parse_args()
     try:
-        check(args.log, args.mode)
+        check(args.log, args.mode, args.dual, args.resume)
     except (ValueError, KeyError, OSError, ZeroDivisionError, struct.error) as exc:
         sys.exit(f"Invalid run: {exc}")

@@ -1,6 +1,76 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 16c2105). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 1b05af6). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## TV and GamePad
+
+The standard and LAN builds use the 16:9 game camera and 1280 by 720
+color and depth targets. A centered 448-line guest picture fills the TV
+at presentation time. The HUD shares this correction. Full-height
+screens keep their original crop. See `gx2_aperture` in the local log.
+
+The default `TD_DRC_REAR=ON` sends a rear preview to the GamePad when
+the local player's orientation and all six reflection surfaces are
+available. Set `-DTD_DRC_REAR=OFF` during configuration to disable it.
+The preview uses the existing 128 by 128 environment faces. Detail and
+visible objects depend on the reflection pass. It does not run a second
+simulation or change the main camera.
+
+## Native dispatch and scope
+
+The sector and atomic paths intercept known game call sites before
+the normal indexed draw generator. They enqueue compact records for
+the CPU1 renderer. Inline HUD, arrays and supported points share the
+ordered stream. These paths still use the runtime for state, effects,
+synchronization and the 0x61 reflection program. Dirty devices, recorded
+lists and unsafe spans keep their original commands.
+
+Eight kernels in `src/native/` have eight matching PowerPC fixtures each.
+Run `td_indexed_contract` against the same locally generated sources.
+The comparisons cover registers, stack and guest output on the supplied
+cases. Traffic callback fixtures use ABI stubs.
+
+| Area | Entry points | Work covered |
+| --- | --- | --- |
+| Scene | `00011570`, `00031330` | Sign tests and direction transforms |
+| Motion | `00106590`, `001066A0` | Torque and velocity at a point |
+| Collision | `00114270`, `00106500` | Transformed bounds and chassis impulse |
+| Traffic | `001A9170`, `0002C0D0` | Avoidance and vector normalization |
+
+The game retains the full vehicle solver, mesh deformation and route
+selection outside these routines. The native static ADPCM decoder
+feeds the existing CPU0 mixer and AX worker. PCM voices bypass ADPCM.
+
+The radio publishes an impact entry and an exit from phase nine in
+`00154A70`. An exit requires the player hold to be clear and the radio
+to be runnable. Only the same track and stream generation can resume
+voice 0x46. A locked voice or empty banks defer the request. The
+recovery no longer uses a fixed number of seconds or emitter calls.
+
+## Dual display regression
+
+Run 816 passed 21,117 checks in 16 Cemu suites. The adapter held
+512 MiB of MEM2, checked three expanded RGBA8 mip chains and finished
+362 stress frames. The separate LAN race triggered a particle event
+at race frame 471. The runner observed an active unpaused music voice
+after a camera exit at race frame 1,509. The last heartbeat reported
+4,886 presentations, 263,002,569 accepted NV2A commands and zero
+NV2A or push-buffer rejections.
+
+To verify actual cursor movement, run
+`python tools/check_geometry.py path/to/xr-default-main.log --dual --resume`
+on a complete local LAN log. The race needs at least one collision and
+two active voice observations after the radio transition. Keep collecting
+until the camera has returned to driving. Dropped UDP records can invalidate
+the check. Use the standard WUHB for normal controls. Only the LAN package
+contains the pilot. A physical button or stick override lasts until restart.
+Both builds use `top10=off`.
+
+In a separate run without an impact (8151), 1,020 music-active race
+frames after the initial 268 presentations averaged 9.35 FPS in Cemu.
+Weighted means were 41.44 ms of guest execution, 53.23 ms of NV2A,
+23.21 ms of vertex submission and 10.83 ms of GX2 per frame. The
+phases overlap. These timings cannot establish a gain on the console.
 
 ## Optional SD cache
 
@@ -1106,18 +1176,12 @@ Run 548 recorded an active paused stream with both banks populated and
 no voice lock immediately after the particle pass. Its cursor stayed
 at 1738 in segment 4. Reverting the audio hooks alone was insufficient.
 
-With HLE enabled the port compiles the external mixer in a port-specific
-translation unit. On the one-second clock sample it checks stream 0x46.
-A new particle update shortly after playback arms a ten-second window.
-If the game continues to advance for three paused observations, at least
-three seconds have elapsed, both banks are ready, a bank has at least
-four segments, the current segment is valid and the voice is unlocked,
-the port clears only the pause bit. It preserves the segment, position
-and notifications. This is a heuristic tied to this game, and could
-shorten an intentional effects pause. The LAN package logs `td_stream`
-and both variants log `td_impact_resume` on recovery. A real console
-retest is required. `--active-only` on check_ssl.py is diagnostic and
-excludes intervals crossing a voice stop or restart.
+The earlier timed workaround could shorten an intentional pause.
+Current builds follow the radio phase transition described above.
+The LAN package logs `td_stream` and both variants log
+`td_impact_resume` when the worker clears the pause bit.
+The `--active-only` option in check_ssl.py excludes intervals crossing
+a voice stop or restart.
 
 Run 545 recorded 66 translated Top-10 intervals from 300 frames after
 the grid. Times are sampled self time for intervals listing each routine.
@@ -1207,10 +1271,9 @@ There was no new packet that could complete it again.
 Two local specializations check the translated function fingerprints
 before applying the following rules.
 
-- In the single-player race update at `00154A70`, allow the normal
-  radio resume path after a sustained impact hold, three advancing
-  updates and at least three seconds. The check only affects the radio
-  predicate. The player flag and controller data stay unchanged.
+- In the single-player race update at `00154A70`, observe entry into
+  phase nine and the game's own resume path. Leave the player flag
+  and controller data unchanged.
 - At `00152F30`, before calling `001CE9F0`, route a terminal stream with
   its final packet acknowledged, no queued buffers and no pending packet
   slots to the game's existing end handler. The game chooses the next
