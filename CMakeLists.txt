@@ -69,8 +69,10 @@ target_include_directories(port_guest PRIVATE "${GUEST_DIR}" "${XBOXRECOMP_DIR}/
 target_link_libraries(port_guest PRIVATE ${runtime_libs})
 # Generated comparisons rely on unordered NaNs, negative zero and the
 # original SSE rounding points. Fast math is confined to the video library.
+# Keep the generated guest compact for the Wii U loader. Native hooks
+# and the codec libraries keep their own optimization settings.
 set_property(SOURCE ${chunks} APPEND PROPERTY COMPILE_OPTIONS
-    -O3 -mcpu=750 -mtune=750 -fomit-frame-pointer -fno-fast-math -ffp-contract=off
+    -Os -mcpu=750 -mtune=750 -fomit-frame-pointer -fno-fast-math -ffp-contract=off
     "$<$<CONFIG:Release>:-g0>")
 set_property(SOURCE src/game_hle_hooks.c APPEND PROPERTY COMPILE_OPTIONS
     -mcpu=750 -mtune=750 -fomit-frame-pointer -fno-fast-math -ffp-contract=off

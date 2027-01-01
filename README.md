@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested at 617e841). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 5804300). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
@@ -10,8 +10,8 @@ Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repos
 
 ## SSL recovery and guest memory on Espresso
 
-Rebuild the port and runtime together when upgrading to core `617e841`.
-The attached CPU context now stores the RAM and protection-table bases.
+Rebuild the port and runtime together with core `5804300` or later.
+The attached CPU context stores the RAM and protection-table bases.
 The DirectSound stop fixture sets up those same fields on its synthetic
 context. Keep the previous core and port binaries together if rolling back.
 
@@ -23,15 +23,39 @@ supply the next samples as soon as AX accepts the mix. A rejected mix
 must leave the completion pending. The contract starts at cursor 33 with
 one A segment and seven B segments and checks the actual B samples.
 
-The 97 generated translation units use `-O3 -mcpu=750 -mtune=750`,
-`-fomit-frame-pointer -fno-fast-math -ffp-contract=off`. SSE comparisons
-depend on NaNs and signed zero. Avoid applying the video library's fast
-math options to the guest CPU. For one aligned read in `sub_00772C58`,
-the path from the preceding call through the first `lwbrx` shrank from
-33 instructions to 22. The release RPX text section grew from 42,551,284
-to 83,265,284 bytes. Check startup and memory headroom on hardware.
+### Compact RPX for Aroma
 
-### Cemu 2.6 validation with core 617e841
+The 97 generated units use `-Os -mcpu=750 -mtune=750`,
+`-fomit-frame-pointer -fno-fast-math -ffp-contract=off`. SSE comparisons
+depend on NaNs and signed zero. The compiler can share the load and
+store helpers across a translation unit. Native game hooks keep `-O3`.
+The SSL recovery and page-permission checks remain enabled.
+
+The previous build produced Wii U error `160-2200` immediately after
+Wiiload transfer, before a title screen or fresh LAN telemetry. Its RPX
+passed section CRC checks. A larger executable is a suspected factor.
+No fixed loader limit or hardware fix has been established.
+
+| LAN build | Uncompressed code bytes | WUHB bytes |
+| --- | ---: | ---: |
+| Previous hardware baseline | 42,555,528 | 17,440,036 |
+| Forced inline with `-O3` | 83,269,992 | 29,554,804 |
+| Compact with `-Os` | 23,711,348 | 11,368,484 |
+
+To isolate a launch failure, check the file length printed by Wiiload,
+the first screen, and the timestamp of the first new LAN log entry.
+If the compact build fails too, compare it with the earlier working
+binary under the same Aroma and Wiiload setup.
+
+Both compact files passed the 25 section CRC checks and contain the
+matching RPX. Cemu 2.6 passed all 10,308 checks in 12 suites. The
+manual package presented 866 frames in a startup test. The LAN pilot
+completed 383 race frames on `crash1.rws` with 4,581 presentations in
+total, zero NV2A rejections, render errors, dropped frames or AX
+underruns and six SSL starvation events. Both packages reported
+`top10=off`. The compact build still needs a hardware launch test.
+
+### Previous Cemu 2.6 measurements with core 617e841 and forced inlining
 
 All 10,308 checks passed in 12 suites, including the 13 DirectSound
 stop checks. The manual package booted and presented 710 frames in a
