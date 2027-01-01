@@ -638,39 +638,85 @@ unsigned td_corner_mask(const RecompXmm *planes, RecompXmm v) {
     return XMM_MOVEMASK(distance);
 }
 
-/* Row times 4x4, two output columns per pair. Keep four separately
- * rounded multiplies and three left-associated adds, including the last
- * product. No fused multiply-add or dependency on a guest PSQ register. */
-static inline void td_matrix_row(RecompXmm *out,const float a[4],const float b[4][4]){
+/* Two rows by two columns. Broadcast the left elements into a shared
+ * right-column pair. Keep every multiply and add separately rounded,
+ * in guest order. Four output registers also hold the temporary pair
+ * and product until the final lane extraction. */
+static inline void td_matrix_pair(RecompXmm *out,const float a[2][4],
+                                  const float b[4][4]){
 #pragma GCC unroll 2
     for(unsigned k=0;k<4;k+=2){
 #ifdef ESPRESSO
-        float lo,hi;
+        float x0,x1,y0,y1;
+#define TD_ACCUM_PAIR(lo,hi,ax,ay) \
+            "ps_merge00 %1," lo "," hi "\n\t" \
+            "ps_muls0 %3,%1," ax "\n\t" \
+            "ps_add %0,%0,%3\n\t" \
+            "ps_muls0 %3,%1," ay "\n\t" \
+            "ps_add %2,%2,%3\n\t"
         __asm__ (
             ".machine push\n\t.machine gekko\n\t"
-            "ps_merge00 %0,%6,%7\n\t"
-            "ps_merge00 %1,%8,%9\n\t"
-            "ps_muls0 %0,%0,%2\n\t"
-            "ps_muls0 %1,%1,%3\n\t"
-            "ps_add %0,%0,%1\n\t"
-            "ps_merge00 %1,%10,%11\n\t"
-            "ps_muls0 %1,%1,%4\n\t"
-            "ps_add %0,%0,%1\n\t"
             "ps_merge00 %1,%12,%13\n\t"
-            "ps_muls0 %1,%1,%5\n\t"
-            "ps_add %0,%0,%1\n\t"
-            "ps_merge11 %1,%0,%0\n\t.machine pop"
-            : "=&f"(lo),"=&f"(hi)
-            : "f"(a[0]),"f"(a[1]),"f"(a[2]),"f"(a[3]),
+            "ps_muls0 %0,%1,%4\n\t"
+            "ps_muls0 %2,%1,%8\n\t"
+            TD_ACCUM_PAIR("%14","%15","%5","%9")
+            TD_ACCUM_PAIR("%16","%17","%6","%10")
+            TD_ACCUM_PAIR("%18","%19","%7","%11")
+            "ps_merge11 %1,%0,%0\n\t"
+            "ps_merge11 %3,%2,%2\n\t.machine pop"
+            : "=&f"(x0),"=&f"(x1),"=&f"(y0),"=&f"(y1)
+            : "f"(a[0][0]),"f"(a[0][1]),"f"(a[0][2]),"f"(a[0][3]),
+              "f"(a[1][0]),"f"(a[1][1]),"f"(a[1][2]),"f"(a[1][3]),
               "f"(b[0][k]),"f"(b[0][k+1]),"f"(b[1][k]),"f"(b[1][k+1]),
               "f"(b[2][k]),"f"(b[2][k+1]),"f"(b[3][k]),"f"(b[3][k+1]));
-        out->f[k]=lo;
-        out->f[k+1]=hi;
+#undef TD_ACCUM_PAIR
+        out[0].f[k]=x0; out[0].f[k+1]=x1;
+        out[1].f[k]=y0; out[1].f[k+1]=y1;
 #else
-        for(unsigned j=k;j<k+2;j++)
-            out->f[j]=((a[0]*b[0][j]+a[1]*b[1][j])+a[2]*b[2][j])+a[3]*b[3][j];
+        for(unsigned i=0;i<2;i++)for(unsigned j=k;j<k+2;j++)
+            out[i].f[j]=((a[i][0]*b[0][j]+a[i][1]*b[1][j])+a[i][2]*b[2][j])+a[i][3]*b[3][j];
 #endif
     }
+}
+
+/* The first pair of a triangle normal needs four independent products.
+ * The tighter exponent range also leaves room for cancellation between
+ * rounded products. Keep the W component's actual multiply/subtract for
+ * non-finite inputs, even though it is normally zero. */
+static inline RecompXmm td_face_cross(RecompXmm a, RecompXmm b) {
+#ifdef ESPRESSO
+    bool safe=true;
+#pragma GCC unroll 3
+    for(unsigned i=0;i<3;i++) {
+        uint32_t x=a.u[i]<<1,y=b.u[i]<<1;
+        safe &= (!x || x-(79u<<24)<(96u<<24)) &&
+                (!y || y-(79u<<24)<(96u<<24));
+    }
+    if(__builtin_expect(safe,1)) {
+        float lo,hi,tmp;
+        __asm__ (
+            ".machine push\n\t.machine gekko\n\t"
+            "ps_merge00 %0,%4,%5\n\t"
+            "ps_merge00 %2,%8,%6\n\t"
+            "ps_mul %0,%0,%2\n\t"
+            "ps_merge00 %1,%5,%3\n\t"
+            "ps_merge00 %2,%7,%8\n\t"
+            "ps_mul %1,%1,%2\n\t"
+            "ps_sub %0,%0,%1\n\t"
+            "ps_merge11 %1,%0,%0\n\t.machine pop"
+            : "=&f"(lo),"=&f"(hi),"=&f"(tmp)
+            : "f"(a.f[0]),"f"(a.f[1]),"f"(a.f[2]),
+              "f"(b.f[0]),"f"(b.f[1]),"f"(b.f[2]));
+        RecompXmm out;
+        out.f[0]=lo; out.f[1]=hi;
+        out.f[2]=a.f[0]*b.f[1]-a.f[1]*b.f[0];
+        float w=a.f[3]*b.f[3];
+        out.f[3]=w-w;
+        return out;
+    }
+#endif
+    return td_vec_SUB(td_vec_MUL(XMM_SHUFFLE(a,a,0xc9),XMM_SHUFFLE(b,b,0xd2)),
+                      td_vec_MUL(XMM_SHUFFLE(a,a,0xd2),XMM_SHUFFLE(b,b,0xc9)));
 }
 
 /* A face uses two pairs of rows to transpose a composed 4x4 transform.

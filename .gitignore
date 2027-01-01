@@ -16,7 +16,11 @@
 !/src/td_contract.h
 !/src/td_planes.h
 !/src/td_visibility.h
+!/src/td_indexed.c
+!/src/td_draw_state.h
 !/src/td_matrix.h
+!/src/td_normalize.h
+!/src/td_face_normal.h
 !/src/td_grid.h
 !/src/td_triangle.h
 !/src/td_point.h
@@ -39,6 +43,7 @@
 !/tools/check_wma.py
 !/tools/stop_contract.c
 !/tools/tutorial_contract.c
+!/tools/indexed_contract.c
 !/tools/h264_contract.c
 !/tools/pcm_contract.c
 !/src/td_pcm_ahead.c

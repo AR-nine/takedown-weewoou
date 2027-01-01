@@ -1,0 +1,88 @@
+/* Exhaust every supported count and 32-byte alignment, including the
+ * odd U16 tail and spans crossing page boundaries. No title data. */
+#include "recomp_types.h"
+#include "xr_indexed_draw.h"
+#include <whb/proc.h>
+#include <whb/sdcard.h>
+#include <stdio.h>
+#include <string.h>
+
+extern uint32_t td_indexed(CPUContext *,uint32_t,uint32_t);
+static XrMemory mem;
+static CPUContext cpu;
+static XrGuestThread thread;
+static unsigned checks,failed;
+enum { FRAME=0x30100, DEVICE=0x32000, SOURCE=0x34ffe, RING=0x37fe0 };
+static void put(uint32_t a,unsigned x){xr_ram_scalar_write(mem.ram+a,4,x);}
+static unsigned get(uint32_t a){return xr_ram_scalar_read(mem.ram+a,4);}
+static void check(bool ok){checks++;if(!ok)failed++;}
+
+static void setup(unsigned cursor,unsigned count){
+    put(FRAME-8,DEVICE);put(FRAME+8,6);put(FRAME+12,count);put(FRAME+16,SOURCE);
+    put(DEVICE,cursor);put(DEVICE+4,cursor+0x4000);put(0x35fb48,DEVICE);
+}
+static bool verify(unsigned start,unsigned n){
+    setup(start,n);
+    memset(mem.ram+start-4,0xa5,2112);
+    memset(cpu.mm,0x27,64);
+    unsigned end=td_indexed(&cpu,FRAME,start);
+    if(end<=start||end>start+2068||get(end)!=0xa5a5a5a5||
+       get(start-4)!=0xa5a5a5a5||get(start)!=0x417fc||get(FRAME-20)!=thread.edi)return false;
+    put(end,0x417fc);put(end+4,0);
+    XrIndexedDraw draw;
+    if(!xr_indexed_view(mem.ram+start+4,(end-start)/4+1,&draw)||
+       draw.primitive!=6||draw.indices!=n||draw.words!=(end-start)/4+1)return false;
+    unsigned off=0;
+    for(unsigned j=0;j<draw.runs;j++){
+        unsigned bytes=4*draw.lengths[j];
+        if(memcmp(draw.pairs[j],mem.ram+SOURCE+off,bytes))return false;
+        off+=bytes;
+    }
+    if((n&1)&&draw.odd!=xr_ram_scalar_read(mem.ram+SOURCE+off,2))return false;
+    unsigned source=get(FRAME+16);
+    if(source<SOURCE||source>SOURCE+off||source+4*get(FRAME+12)!=SOURCE+off)return false;
+    if(get(FRAME+8)+4+get(FRAME+12)*4+8*(n&1)!=end)return false;
+    if(source!=SOURCE){
+        if(source-SOURCE<64||get(FRAME-4)!=511||memcmp(cpu.mm,mem.ram+source-64,64))return false;
+    }else for(unsigned i=0;i<64;i++)if(((const uint8_t *)cpu.mm)[i]!=0x27)return false;
+    return true;
+}
+
+int main(void){
+    WHBProcInit();
+    if(!xr_memory_init(&mem))return 1;
+    thread.memory=&mem;thread.edi=0xdeadbeef;cpu.thread=&thread;
+    for(unsigned i=0;i<2*XR_INDEX_LIMIT;i++)mem.ram[SOURCE+i]=(uint8_t)(i*37u+i/83);
+    for(unsigned align=0;align<8;align++)
+        for(unsigned n=3;n<=XR_INDEX_LIMIT;n++)check(verify(RING+align*4,n));
+
+    /* A decline must leave both the ring and stack arguments untouched. */
+    for(unsigned i=0;i<9;i++){
+        setup(RING,128);put(RING,0x55aa55aa);
+        switch(i){
+        case 0:put(FRAME+16,RING|0x80000000u);break;
+        case 1:put(FRAME+12,1023);break;
+        case 2:put(FRAME+8,5);break;
+        case 3:put(FRAME+8,8);break;
+        case 4:put(DEVICE+4,0xfffffffe);break;
+        case 5:put(DEVICE+4,RING+64);break;
+        case 6:cpu.df=1;break;
+        case 7:mem.page_protect[(RING+32)>>12]=2;break;
+        case 8:mem.page_protect[(SOURCE+4)>>12]=1;break;
+        }
+        uint8_t save[40];memcpy(save,mem.ram+FRAME-20,sizeof save);
+        check(!td_indexed(&cpu,FRAME,RING)&&get(RING)==0x55aa55aa&&
+              !memcmp(save,mem.ram+FRAME-20,sizeof save));
+        cpu.df=0;
+        mem.page_protect[(RING+32)>>12]=mem.page_protect[(SOURCE+4)>>12]=4;
+    }
+    if(WHBMountSdCard()){
+        char path[256];
+        snprintf(path,sizeof path,"%s/td-indexed.txt",WHBGetSdCardMountPath());
+        FILE *out=fopen(path,"w");
+        if(out){fprintf(out,"checks=%u\nfail=%u\n",checks,failed);fclose(out);}
+        WHBUnmountSdCard();
+    }
+    WHBProcShutdown();
+    return failed!=0;
+}

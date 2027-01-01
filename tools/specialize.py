@@ -15,10 +15,14 @@ WMA = {
     "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
 }
 
-MATH = {"001AD5E0": "visibility", "001B0F00": "point", "001B1050": "triangle", "001B23F0": "planes",
+MATH = {"001D7040": "draw_state", "00011640": "normalize", "001B0FE0": "face_normal",
+        "001AD5E0": "visibility", "001B0F00": "point", "001B1050": "triangle", "001B23F0": "planes",
         "001CF153": "matrix", "001B2940": "grid"}
 
 AUDITED = {
+    "001D7040": "94f2b64740eb91f7e6d3ba778fad1922a815cf69c424bba256aabc399df0a77d",
+    "00011640": "3ade6c6ef2d0b2b6101f4a7722e7d7e0f159826e10cb1588791417de1cff467d",
+    "001B0FE0": "93166e2e1fcba646855cb1e4d9a4989fc3ed21a5103f9d742ad41f604069ba47",
     "0003FA20": "cc84ccac8d3d957f3cb6d67f343ac267e39700c157685dfd37dbb6d2dea0b741",
     "001AD5E0": "877e4393d3c7d406118b391d82b22dd1db56de18f2e13e1ea52710279bbf54a5",
     "0017F7E0": "d3ea0850c56415c16aaa9f26bcba46dbbbf43a4273d9e7a53a9f07244e5924b6",
@@ -48,7 +52,7 @@ AUDITED = {
 CHUNKS = {
     "0017F7E0": 14, "001AFF70": 16,
     "0003FA20": 2,
-    **{va: {"001CF153": 18, "001AD5E0": 15}.get(va, 16) for va in MATH},
+    **{va: {"001D7040": 19, "00011640": 0, "001CF153": 18, "001AD5E0": 15}.get(va, 16) for va in MATH},
     **{va: 89 for va in WMA},
     "0003A840": 2, "00044170": 3, "001C7710": 17,
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
@@ -170,7 +174,8 @@ def specialize(body, audit=False, reference=False, traffic=False):
     # Fuse only the pure, separately audited math kernels. Replay their
     # original operations inside the parent's tape. All other external
     # calls (especially draw submissions) must still run exactly once.
-    child = ("001CF153" if "loc_0003FA20:" in body else
+    child = ("00011640" if "loc_001B0FE0:" in body else
+             "001CF153" if "loc_0003FA20:" in body else
              "001B23F0" if "loc_001AD5E0:" in body else None)
     def edge(m):
         call = m[0]
@@ -260,11 +265,37 @@ def radio(unit):
     return unit.replace(sig + body, proto + sig + body.replace(point, point + guard))
 
 
+def indexed(unit):
+    # Keep device setup, DMA ring wrap and post-draw notification at the
+    # original call boundaries. Only replace the contiguous U16 writer.
+    sig = "void sub_00350000(void)\n{\n"
+    if unit.count(sig) != 1:
+        raise ValueError("Missing indexed draw entry")
+    body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+    expected = "ed6743510b629466b50862a7fc7e45c78fd586979b0bebec121fe6a5560781c3"
+    if hashlib.sha256(body.encode()).hexdigest() != expected:
+        raise ValueError("Changed indexed draw ABI, try -NoHle")
+    start, end = "loc_0035006B: ;\n", "loc_0035029A: ;\n"
+    code = """    uint32_t td_draw_end = td_indexed(_xr_cpu, ebp, eax);
+    if (td_draw_end) {
+        ebx = td_draw_end;
+        goto loc_0035029A;
+    }
+"""
+    proto = "extern uint32_t td_indexed(CPUContext *,uint32_t,uint32_t);\n"
+    proto += "extern void td_indexed_check(CPUContext *,uint32_t,uint32_t);\n"
+    # Weakly typed jump labels in generated C also target this epilogue.
+    patched = body.replace(start, start + code)
+    patched = patched.replace(end, end + "    if (!td_draw_end) td_indexed_check(_xr_cpu,ebp,ebx);\n")
+    return unit.replace(sig + body, proto + sig + patched)
+
+
 def main(src, out):
     if out.resolve().is_relative_to(Path(__file__).resolve().parents[1]) or out.resolve() == src.resolve():
         raise ValueError("Use a private build directory outside the repository and input tree")
     out.mkdir(parents=True, exist_ok=True)
     emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
+    emit(out / "recomp_0094.c", indexed((src / "recomp_0094.c").read_text(encoding="utf-8")))
     includes = ['#include "recomp_funcs.h"\n']
     checks = []
     hooks = []

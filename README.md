@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with e05daf8). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with c54b949). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Optional SD cache
 
@@ -245,6 +245,60 @@ H264DEC and 512 MiB MEM2 tests. A separate synthetic Cemu test with
 stub decoders passed 21 checks for alternate video selection, an
 unknown second packet and a resolution mismatch. Both final WUHBs
 omit the comparison probes and Top-10 timers.
+
+### Native indexed renderer and vector math
+
+The game port now handles two parts of the path from the scene to GX2.
+
+- `001D7040` applies queued material changes and the four texture
+  bindings in C. It refreshes the guest mapping after each device setter.
+- The contiguous U16 writer inside `00350000` uses checked bulk copies
+  for triangle lists and strips of up to 1,022 indices. Setup, ring
+  refill and post-draw callbacks stay in order. A draw can fall back
+  before any write on page, size, alignment or aliasing violations.
+
+The wire bytes remain Xbox-compatible. The runtime recognizes a whole
+draw on CPU1, remaps the indices in one pass and writes compatible
+vertices directly to the GX2 arena. Matrix and material changes still
+use the ordered device stream. This is the first stage of replacing
+the graphics backend. It retains the general NV2A executor.
+
+`001B0FE0` computes the triangle cross product and calls the native
+in-place vector normalization routine `00011640`. The 4x4 product
+`001CF153` reuses pairs of columns across two output rows. Paired
+Singles operations retain separate multiply and add rounding points.
+Exceptional inputs have scalar paths. Run `build.ps1` to regenerate
+private sources before linking. Use `-NoHle` to retain the translation.
+
+Cemu audit 718 compared eight calls each for 18 kernels, including the
+new material and math routines. The indexed producer separately matched
+16/16 live calls at the common epilogue, comparing packet bytes, stack
+arguments and the MMX tail. For the standalone synthetic test build
+`td_indexed_contract` and run its RPX in Cemu. The output `td-indexed.txt`
+covers 8,160 combinations of index counts and alignments plus nine
+negative cases. No game data is needed by the running test.
+
+The final Cemu regression (730) passed 19,758 checks across 16 suites,
+including the 512 MiB MEM2 reservation and three RGBA8 mip chains.
+Run 729 covered 1,268 race frames with zero rejected commands, render
+errors or dropped frames. Of the first 1,048,576 recognized indexed draws,
+940,585 filled the arena directly. Release and LAN have Top-10 disabled.
+Only LAN includes the pilot with manual takeover.
+
+Both timing windows below start at the first heartbeat after race PCM
+playback starts. The comparison uses the same number of heartbeat
+intervals. The route, song and traffic are not fixed.
+
+| Cemu window | Prior run 717 | New run 729 |
+| --- | ---: | ---: |
+| First 28 intervals, FPS | 9.46 | 9.09 |
+| First 28 intervals, vertex submission ms/frame | 20.49 | 25.16 |
+| First 77 intervals, FPS | 10.05 | 10.89 |
+| First 77 intervals, commands/frame | 118,591 | 106,619 |
+
+The heavier opening window slowed down. The longer run had less geometry
+per frame, so it does not establish a speedup. Compare the same scenes
+on physical hardware before drawing conclusions about Espresso.
 
 ### Six reflection passes and scene visibility on Espresso
 
