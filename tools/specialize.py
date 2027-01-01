@@ -265,6 +265,44 @@ def radio(unit):
     return unit.replace(sig + body, proto + sig + body.replace(point, point + guard))
 
 
+def display(unit, chunk):
+    # Select the game's own wide camera and split screen paths. Keep
+    # the device mode selection and shared EEPROM intact. The wide
+    # flag only belongs to the title camera after device creation.
+    if chunk == 17:
+        addr = "001C8A60"
+        expected = "5832a68dc3239059af868319edbe8ca377f672735dfa04f5bdca50eee8dd58fc"
+        marker = "loc_001C8BC4: ;\n"
+        proto = 'extern void xr_telemetry_note(const char *,...);\n#include <stdatomic.h>\n'
+        extra = """    {
+        static atomic_bool sampled;
+        if (!atomic_load_explicit(&sampled,memory_order_relaxed)
+            && MEM_READ32(edi+0x74)==0x3fe38e39u) {
+            float sx=MEM_READF(edi+0x50), sy=MEM_READF(edi+0x54);
+            if (sx>0 && sy>0 && !atomic_exchange(&sampled,1))
+                xr_telemetry_note("telemetry=td_camera addr=%08x m00=%08x m11=%08x wide=%u",
+                    edi,MEM_READ32(edi+0x50),MEM_READ32(edi+0x54),
+                    sy>sx*1.7777f && sy<sx*1.7779f);
+        }
+    }
+"""
+    else:
+        addr = "0002F380"
+        expected = "46c9a90d0a8580e657efa4244fa2ced3f284a0766bf07b4c24464cc5f04ca196"
+        marker = "    MEM_WRITEF(esi + 0x100, xmm0.f[0]); /* movss */\n"
+        extra = "    td_projection(MEM_READ32(esi + 0x104), MEM_READ32(esi + 0x100));\n"
+        proto = "extern void td_projection(uint32_t, uint32_t);\n"
+    sig = "void sub_" + addr + "(void)\n{\n"
+    body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+    if hashlib.sha256(body.encode()).hexdigest() != expected or body.count(marker) != 1:
+        raise ValueError("Changed camera setup, try -NoHle")
+    patched = body.replace(marker, marker + extra)
+    if chunk == 2:
+        point = "loc_0002F380: ;\n"
+        patched = patched.replace(point, point + "    MEM_WRITE8(edi + 0xD, 1);\n")
+    return unit.replace(sig + body, proto + sig + patched)
+
+
 def indexed(unit):
     # Keep device setup, DMA ring wrap and post-draw notification at the
     # original call boundaries. Only replace the contiguous U16 writer.
@@ -329,6 +367,8 @@ def main(src, out):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
                               specialize(body, True, tag == "reference", traffic=chunk in (2, 3, 15, 17)) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")
+        if chunk in (2, 17):
+            unit = display(unit, chunk)
         if chunk == 86:
             unit = video(unit, out)
         emit(out / name, unit)

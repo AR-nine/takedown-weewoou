@@ -14,6 +14,16 @@
 #include "recomp_types.h"
 #include "xr_mmx_pack.h"
 
+/* The game writes its wide lens and aspect into the live camera.
+ * Keep a single diagnostic sample of the exact guest float bits. */
+bool hal_xr_widescreen(void) { return true; }
+void td_projection(uint32_t aspect, uint32_t lens) {
+    static atomic_bool seen;
+    if (!atomic_exchange_explicit(&seen,true,memory_order_relaxed))
+        xr_telemetry_note("telemetry=td_projection aspect=%08x lens=%08x wide=%u",
+            aspect,lens,aspect==0x3fe38e39u && lens==0x3f99999au);
+}
+
 extern void td_original_00307617(void);
 extern void td_original_002CD892(void);
 
