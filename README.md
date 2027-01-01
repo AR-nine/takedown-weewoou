@@ -154,9 +154,9 @@ The runtime passed 10,035 Cemu checks in 11 suites.
 
 ### Race profile and active kernels
 
-The default and LAN builds retain five prior hooks plus 51 video entries. Alongside the two above,
+The default and LAN builds retain five earlier hooks and 51 video entries. Alongside the two above,
 the port specializes audio routines `0030B61B` and `0030B817` and the
-race workload `000367C0`. All other addresses use translated code.
+race workload `000367C0`. Four additional routines are listed below.
 The previously intercepted leaf routines `003098B5` and `0030C891`
 accounted for over 2.35 million calls combined in the sampled intervals.
 
@@ -166,17 +166,43 @@ larger candidates, `000367C0` accounted for 2,086,741 microseconds
 of self time over 1,128 calls in the 39 reports listing it. These are
 profiled samples, not a speedup measurement or an Espresso benchmark.
 
-The build specializes fingerprinted copies in chunks 0002, 0086 and 0089
+The build specializes fingerprinted copies in chunks 0002, 0015, 0086 and 0089
 outside the repository. The race loop keeps registers local between
 callbacks and unrolls packed float operations into four PowerPC lanes
 with contraction disabled. Checked guest page pointers expire across
 calls. Unaligned and unmapped accesses retain the runtime fallback.
 
 In a private TD_CHECK build, run
-`python tools/check_audio.py path/to/single-run.log` to verify the three
+`python tools/check_audio.py path/to/single-run.log` to verify all seven
 generated kernels. The test records reads, compares writes and callback
 state, and checks the final registers byte for byte. An incomplete trace
 or mismatch fails the check. Only non-nested calls are sampled.
+
+#### Active race selection and replay
+
+Run 539 used a separate translated profiling fixture with
+`XR_PROFILE_TOP10=1`. The driver completed 623 race frames and recorded a
+particle event at race frame 466. The selection uses 82 Top-10 reports
+starting 300 presentations after the first heartbeat with ident0.awd.
+Rank by reported self time, excluding existing hooks and routines below
+100 microseconds per call. For example, 0003A840 accounted for 602,467
+microseconds over 64,575 calls, only 9.3 microseconds each. Reports omit
+functions outside each interval's top ten.
+
+| Address | Observed work | Calls | Self time (µs) | Replay |
+| --- | --- | ---: | ---: | ---: |
+| 00034130 | Six-way update with packed vector operations | 2,394 | 1,913,224 | 8/8 |
+| 0030780D | Multiply, round, limit and emit 16-bit samples | 2,568 | 1,667,435 | 8/8 |
+| 003065CA | Audio buffer traversal, callbacks and fills | 2,568 | 1,479,111 | 8/8 |
+| 001ADA40 | Nested list traversal and object callbacks | 1,334 | 567,820 | 8/8 |
+
+The port generates specialized C from local fingerprinted bodies.
+The packed stack path reads four little-endian lanes from a checked page.
+It falls back for misalignment and page crossings. Indirect calls capture
+the local stack pointer before pushes. External calls and the switch's
+indirect tail exit publish register state. The audio kernels retain guest
+rounding. Run 540 matched eight calls per routine in TD_CHECK, including
+the three existing kernels. This checks sampled executions only.
 
 ### Cemu verification
 
@@ -273,3 +299,24 @@ from 38.51 to 24.65 ms between runs 531 and 538. Guest time rose from
 5.16 to 4.78. The final short race had no GX2 rejects, drops or render
 errors. These short windows do not establish a gameplay speedup or
 verify the earlier hardware stall at 1,775 presentations.
+
+### Unprofiled race comparison
+
+Runs 541 and 543 used the same scripted Cemu fixture with Top-10 off.
+The script recorded particle events at race frames 463 and 466. Run 542
+was discarded because its driver counted menu frames from a stale marker.
+The replacement driver required a fresh log and car selection before
+accepting the race marker.
+
+| Window | Previous FPS | Four new hooks FPS | Previous guest ms | New guest ms |
+| --- | ---: | ---: | ---: | ---: |
+| Grid through frame 530 | 6.04 | 5.41 | 74.95 | 83.56 |
+| From frame 300 | 5.08 | 4.55 | 95.11 | 105.80 |
+
+FPS uses presentation deltas between heartbeats, ending at 530 and 529
+respectively. CPU times are weighted by profile frame count. This pair
+showed a slowdown, with NV2A and texture times also increasing. The
+measurements do not isolate hook cost or predict physical Wii U speed.
+Run 543 had zero NV2A rejects, GX2 drops and render errors. Regression
+540 passed 10,111 checks in 11 suites. Both release packages use manual
+input with the profiler disabled.

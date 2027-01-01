@@ -2,7 +2,8 @@
 import argparse
 from pathlib import Path
 
-KERNELS = {"0030B61B", "0030B817", "000367C0"}
+KERNELS = {"0030B61B", "0030B817", "000367C0",
+           "00034130", "0030780D", "003065CA", "001ADA40"}
 
 
 def verify(lines):
@@ -30,4 +31,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with args.log.open(encoding="utf-8", errors="replace") as stream:
         verify(stream)
-    print("Three specialized hooks passed eight sampled calls each.")
+    print(f"{len(KERNELS)} specialized hooks passed eight sampled calls each.")
