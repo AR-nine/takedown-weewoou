@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 755eaaf). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with b2ee1e5). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
@@ -41,6 +41,43 @@ They do not measure the analog output. Check `drains`, `prefill_periods`,
 `reserves` and `td_stream held` (private segments left) alongside AX underruns.
 The normal package uses the same audio path without the LAN counters.
 
+Check the latest launch in an appended receiver log from the port directory
+with `python tools/check_ssl.py ../build-takedown/lan-debug/xr-lan.log --tempo`.
+The check requires the track and race sound bank, at least 60 seconds of
+accepted 44.1 kHz music, the 147/160 source-to-AX ratio, consistent wall
+timing and zero music drains. It reports partial windows too. A track
+starting late in a window can have low wall throughput at normal pitch.
+
+### Cemu verification with runtime b2ee1e5
+
+The 12-suite regression passed 10,386 checks, including the 512 MiB
+MEM2 pressure case. Both compact packages reported `top10=off`.
+The release package booted with manual input. The LAN package drove
+the default route to `crash1.rws`. The scene check recorded 1,264 presented
+race frames with no stalled heartbeats, render errors or drops. The run
+accepted 195,332,472 NV2A commands without a rejection.
+
+The race delivered 7,020,384 music frames to AX (146.26 seconds). All 30
+active windows measured 1.000×. The first covered only 0.50 seconds of
+music in 5.096 seconds of wall time. The next 29 measured 1.000× by wall
+time too, rounded to 0.001. There were five private reserve fills, zero
+music drains and zero AX underruns. One late refill of 19 VP periods
+occurred during the 48 kHz DJ introduction before track 20 began.
+
+| Cemu metric | Earlier compact build | Native-rate mixer and draw changes |
+| --- | ---: | ---: |
+| Presented FPS | 7.21 | 7.35 |
+| Vertex submission (ms/frame) | 18.96 | 18.62 |
+| NV2A total (ms/frame) | 67.97 | 66.19 |
+| GX2 draw (ms/frame) | 2.28 | 1.90 |
+| GX2 total (ms/frame) | 12.85 | 12.94 |
+
+These are single Cemu runs with the same automated route and different
+soundtrack selections. FPS uses heartbeat deltas between the first and
+last records in race frames 100–660 after pilot phase 6. Phase times
+are weighted by `profile_frames`. The small FPS difference can include
+run-to-run variation. These measurements do not establish Wii U speed.
+
 ### Compact RPX for Aroma
 
 The 97 generated units use `-Os -mcpu=750 -mtune=750`,
@@ -58,7 +95,8 @@ No fixed loader limit or hardware fix has been established.
 | --- | ---: | ---: |
 | Previous hardware baseline | 42,555,528 | 17,440,036 |
 | Forced inline with `-O3` | 83,269,992 | 29,554,804 |
-| Compact with `-Os` | 23,711,348 | 11,368,484 |
+| Earlier compact build with `-Os` | 23,711,348 | 11,368,484 |
+| Native-rate SSL and draw reuse | 23,713,028 | 11,369,892 |
 
 To isolate a launch failure, check the file length printed by Wiiload,
 the first screen, and the timestamp of the first new LAN log entry.

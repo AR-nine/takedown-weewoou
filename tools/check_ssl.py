@@ -149,6 +149,61 @@ def verify(lines, *, active_only=False):
     print("elapsed_ms, ssl_packets, active_periods, banks", samples[0][:4], samples[-1][:4])
 
 
+def latest_launch(path):
+    """The UDP receiver appends runs. Never mix different builds."""
+    with path.open("rb") as raw:
+        offset = 0
+        for line in raw:
+            if line.startswith(b"telemetry=boot stage=telemetry.ready"):
+                offset = raw.tell()
+        raw.seek(offset)
+        for line in raw:
+            yield line.decode("utf8", errors="replace")
+
+
+def verify_tempo(lines):
+    """Check one uninstrumented LAN race, including partial five-second windows."""
+    track = race = False
+    output = windows = drains = reserves = 0
+    wall = []
+    for line in lines:
+        if line.startswith(("telemetry=vfs_return ", "telemetry=heartbeat ")) and "status=00000000" in line:
+            track |= "crash1.rws" in line
+            race |= track and ("ident0.awd" in line or "ident1.awd" in line)
+        if not race:
+            continue
+        if line.startswith("telemetry=apu_clock "):
+            if re.search(r"ssl_(?:paced|burst)_periods=[1-9]", line):
+                raise ValueError("Mixer still reports PCM extension")
+        if not line.startswith("telemetry=td_tempo voice=0046 "):
+            continue
+        sample = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", line)}
+        src, ax = sample["source_frames"], sample["ax_frames"]
+        # The LAN count omits the fractional part of the Q16 delta.
+        if sample["hz"] != 44100 or abs(160*src - 147*ax) >= 160:
+            raise ValueError(f"Incorrect 147/160 phase advance: {line}")
+        if ax and sample["active_milli"] != 1000:
+            raise ValueError(f"Playback pitch changed: {line}")
+        if sample["wall_ms"] <= 0:
+            raise ValueError(f"Invalid clock window: {line}")
+        estimated = src * 1000000 / (44100 * sample["wall_ms"])
+        if abs(estimated - sample["wall_milli"]) > 1:
+            raise ValueError(f"Inconsistent wall clock: {line}")
+        output += ax
+        drains += sample["drains"]
+        reserves += sample.get("reserves", 0)
+        if ax:
+            windows += 1
+            wall.append(sample["wall_milli"])
+    if wall:
+        print(f"voice=0046 windows={windows} ax_frames={output} active_milli=1000 "
+              f"wall_milli={min(wall)}..{max(wall)} drains={drains} reserves={reserves}")
+    if output < 60 * 48000:
+        raise ValueError("Need 60 seconds of accepted music from one crash1.rws LAN run")
+    if drains:
+        raise ValueError("Music ran out of source PCM during the race")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
@@ -157,8 +212,14 @@ if __name__ == "__main__":
                         help="diagnostic only: exclude explicit voice shutdowns")
     parser.add_argument("--drain", action="store_true",
                         help="inject or verify the empty A / completed B race on a private LAN run")
+    parser.add_argument("--tempo", action="store_true",
+                        help="verify native music rate and drains in the latest regular LAN run")
     args = parser.parse_args()
-    if args.emit:
+    if args.tempo:
+        if args.emit or args.drain or args.active_only:
+            parser.error("--tempo uses a regular LAN image without probe options")
+        verify_tempo(latest_launch(args.path))
+    elif args.emit:
         if args.emit.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
             parser.error("Use a private build directory")
         source = instrument(args.path.read_text(encoding="utf8"))
