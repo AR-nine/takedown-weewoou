@@ -66,6 +66,8 @@ static bool verify(unsigned start,unsigned n){
     return td_indexed(&cpu,FRAME,start)==end&&get(start)==0x417fc;
 }
 
+extern bool td_indexed_ready(CPUContext *);
+
 int main(void){
     WHBProcInit();
     if(!xr_memory_init(&mem))return 1;
@@ -116,6 +118,34 @@ int main(void){
               !memcmp(save,mem.ram+FRAME-20,sizeof save));
         cpu.df=0;
         mem.page_protect[(RING+32)>>12]=mem.page_protect[(SOURCE+4)>>12]=4;
+    }
+    /* Clean device: the sector shortcut must publish a self-contained
+     * record, preserve the direct-call ABI and reject side effects. */
+    for(unsigned test=0;test<14;test++){
+        unsigned start=RING+4*(test&7), n=129+test;
+        setup(start,n);
+        thread.frame.esp=FRAME+4;
+        put(FRAME+4,0x001d7d29);put(FRAME+20,0x001ad0e7);
+        put(DEVICE+0x20,0);put(DEVICE+0x1c,0);put(0x35fb50,0);
+        put(start,0xabadbeef);
+        switch(test){
+            case 8:put(DEVICE+8,4);break;
+            case 9:put(DEVICE+8,0x1000);break;
+            case 10:put(0x35fb50,1);break;
+            case 11:put(DEVICE+0x20,42);break;
+            case 12:put(FRAME+16,start);break;
+            case 13:put(DEVICE+4,start+32);break;
+        }
+        bool ready=td_indexed_ready(&cpu);
+        if(test>=8){
+            check(!ready&&get(start)==0xabadbeef&&get(DEVICE)==start&&thread.frame.esp==FRAME+4);
+            continue;
+        }
+        XrIndexedDraw record;
+        check(ready&&thread.frame.esp==FRAME+20&&thread.frame.eax==0x800&&
+              thread.ecx==DEVICE&&!thread.frame.edx&&get(start)==XR_NATIVE_MESH_TAG&&
+              get(DEVICE)>start+4&&xr_native_view(mem.ram+start+4,(get(DEVICE)-start-4)/4,&record)&&
+              record.indices==n&&record.primitive==6&&!memcmp(record.pairs[0],mem.ram+SOURCE,n*2));
     }
     if(WHBMountSdCard()){
         char path[256];

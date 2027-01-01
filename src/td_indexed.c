@@ -2,6 +2,7 @@
  * mesh record and the Kelvin fallback used by recorded command lists. */
 extern _Bool td_renderer_submit(unsigned char *,const unsigned char *,unsigned,
                                 unsigned,unsigned,unsigned,unsigned);
+extern _Bool td_renderer_entry(unsigned,unsigned);
 #include "recomp_types.h"
 #include "xr_telemetry.h"
 #include <stdatomic.h>
@@ -41,11 +42,39 @@ static inline void pairs(uint8_t **dst,const uint8_t **src,unsigned words) {
     *src+=words*4;
 }
 
-uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
-    if(cpu->df || (cursor&3) || cursor<4096)return 0;
+static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early) {
+    if(cpu->df)return 0;
     XrMemory *mem=cpu->thread->memory;
-    uint8_t *sp=xr_vector_span(cpu,frame-20,40,XR_ACCESS_WRITE);
-    if(!sp || !xr_vector_span(cpu,frame-20,40,XR_ACCESS_READ))return 0;
+    const unsigned below=early?44:20,stack_size=early?68:40;
+    if(frame<4096+below)return 0;
+    uint8_t *stack=xr_vector_span(cpu,frame-below,stack_size,XR_ACCESS_WRITE);
+    if(!stack || !xr_vector_span(cpu,frame-below,stack_size,XR_ACCESS_READ))return 0;
+    uint8_t *sp=stack+below-20;
+    const uint8_t *global=NULL;
+    uint32_t device;
+    const unsigned dev_size=early?36:12;
+    if(early) {
+        if(!td_renderer_entry(get32(sp+24),get32(sp+40)))return 0;
+        global=xr_vector_span(cpu,0x35fb48,12,XR_ACCESS_READ);
+        /* Only skip 00359040 when its dirty mask, stream rebind and
+         * FVF paths are all inert. Bits 31 and 5 pass through unchanged. */
+        if(!global || (get32(global+8)&0x7fffffdfu))return 0;
+        device=get32(global);
+    } else {
+        device=get32(sp+12);
+    }
+    uint8_t *dev=xr_vector_span(cpu,device,dev_size,XR_ACCESS_READ);
+    if(!dev)return 0;
+    const unsigned flags=get32(dev+8);
+    if(early) {
+        cursor=get32(dev);
+        if((flags&0x1804) || get32(dev+0x1c)!=get32(dev+0x20) ||
+           get32(dev+4)>UINT32_MAX-0x200u ||
+           (uint64_t)cursor+0x824 >= (uint64_t)get32(dev+4)+0x200 ||
+           !xr_vector_span(cpu,device,12,XR_ACCESS_WRITE) ||
+           intersects(global,12,dev,dev_size))return 0;
+    }
+    if((cursor&3) || cursor<4096 || get32(dev)!=cursor)return 0;
     const unsigned prim=get32(sp+28),n=get32(sp+32),base=get32(sp+36);
     if((prim!=5 && prim!=6) || n<3 || n>1022 || (prim==5&&n%3) ||
        (base&1) || base<4096)return 0;
@@ -62,12 +91,8 @@ uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
     const unsigned before_tail=8+prefix_bytes+(wide?4+4*middle:0);
     const unsigned bytes=before_tail+4+4*tail+(n&1)*8;
     if(cursor>UINT32_MAX-bytes-8)return 0;
-    const uint32_t device=get32(sp+12);
-    const uint8_t *dev=xr_vector_span(cpu,device,12,XR_ACCESS_READ);
-    if(!dev || get32(dev)!=cursor)return 0;
-    const uint8_t *global=NULL;
     if(wide) {
-        global=xr_vector_span(cpu,0x35fb48,4,XR_ACCESS_READ);
+        if(!global)global=xr_vector_span(cpu,0x35fb48,4,XR_ACCESS_READ);
         if(!global || get32(global)!=device || get32(dev+4)>UINT32_MAX-0x200u ||
             (uint64_t)cursor+before_tail+0x810 >= (uint64_t)get32(dev+4)+0x200)return 0;
     }
@@ -77,12 +102,14 @@ uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
     uint8_t *out=xr_ram_span(mem,cursor,bytes+8);
     if(!src || !out || src+2*n>mem->ram+XR_KERNEL_DATA_BASE ||
        out+bytes+8>mem->ram+XR_KERNEL_DATA_BASE ||
-       intersects(src,2*n,out,bytes+8) || intersects(sp,40,src,2*n) ||
-       intersects(sp,40,out,bytes+8) || intersects(dev,12,out,bytes+8) ||
-       intersects(dev,12,src,2*n) || intersects(dev,12,sp,40) ||
-       (global && (intersects(global,4,out,bytes+8) || intersects(global,4,sp,40))))return 0;
+       intersects(src,2*n,out,bytes+8) || intersects(stack,stack_size,src,2*n) ||
+       intersects(stack,stack_size,out,bytes+8) || intersects(dev,dev_size,out,bytes+8) ||
+       intersects(dev,dev_size,src,2*n) || intersects(dev,dev_size,stack,stack_size) ||
+       (global && (intersects(global,early?12:4,out,bytes+8) ||
+                   intersects(global,early?12:4,stack,stack_size))))return 0;
     DrawTail t={cursor+before_tail,base+4*(prefix+middle),tail,middle};
 #ifdef TD_RACE_CHECK
+    if(early && atomic_load(&samples[wide])<8)return 0;
     bool compare=atomic_load(&samples[wide])<8 && !atomic_flag_test_and_set(&taken);
     if(compare)out=probe.packet;
 #endif
@@ -90,7 +117,8 @@ uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
 #ifdef TD_RACE_CHECK
     if(!compare)
 #endif
-        direct=td_renderer_submit(out,src,n,prim,bytes+8,get32(sp+24),get32(dev+8));
+        direct=td_renderer_submit(out,src,n,prim,bytes+8,get32(sp+24),flags|(early?0x800:0));
+    if(early&&!direct)return 0;
     const uint8_t *mm_end=src+4*(prefix+middle);
     if(!direct) {
         put32(out,0x417fc); put32(out+4,prim);
@@ -120,8 +148,36 @@ uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
         put32(sp+16,511);
         put32(sp+36,t.source);
     }
+    if(early) {
+        /* Recreate the live frame left by 00350000 and its inert
+         * 00359040 stream check, including the frameless SEH link. */
+        XrGuestThread *thread=cpu->thread;
+        put32(stack,thread->edi);
+        put32(stack+4,thread->ebx);
+        put32(stack+16,0x0035001bu);
+        put32(stack+20,device);
+        put32(sp+4,thread->esi);
+        put32(sp+8,thread->ebx);
+        put32(sp+12,device);
+        put32(sp+20,thread->ebp);
+        thread->ebp=cpu->seh_ebp=frame;
+        thread->frame.eax=flags|0x800;
+        thread->ecx=device;
+        thread->frame.edx=flags;
+        thread->frame.esp=frame+20;
+        put32(dev,cursor+bytes+8);
+    }
     /* Low bit tells the shared epilogue not to overwrite the trailer. */
     return (cursor+bytes)|(unsigned)direct;
+}
+
+uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
+    return submit(cpu,frame,cursor,false);
+}
+
+bool td_indexed_ready(CPUContext *cpu) {
+    uint32_t top=cpu->thread->frame.esp;
+    return top>=4 && submit(cpu,top-4,0,true)!=0;
 }
 
 void td_indexed_check(CPUContext *cpu,uint32_t frame,uint32_t end) {

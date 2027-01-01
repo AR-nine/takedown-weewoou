@@ -6,9 +6,24 @@
 #include "recomp_types.h"
 #include "xr_indexed_draw.h"
 
+/* Return sites of the world-sector and reflection visibility passes.
+ * These use the material flush and U16 list/strip ABI of 001D7D10. */
+bool td_renderer_entry(unsigned caller,unsigned pass) {
+    if(caller!=0x001d7d29u)return false;
+    switch(pass) {
+    case 0x001ad0e7: case 0x001ad1e2: case 0x001ad324:
+    case 0x001ad43d: case 0x001ad5bb: case 0x001ad68e:
+    case 0x0003aab1:
+        return true;
+    default:
+        return false;
+    }
+}
+
 #ifndef TD_SYNTHETIC
 extern void sub_001D7040(void);
 extern void sub_00350000(void);
+extern bool td_indexed_ready(CPUContext *);
 bool xr_port_native_draws(void) {return true;}
 
 void sub_001D7D10(void) {
@@ -21,10 +36,12 @@ void sub_001D7D10(void) {
     PUSH32(g_esp,g_eax);
     PUSH32(g_esp,g_ecx);
     PUSH32(g_esp,g_edx);
-    /* Retain the device's reserve/refill and completion callbacks. The
-     * native emitter below replaces the entire command writer between them. */
+    /* A prepared sector bypasses the entire D3D entry. Dirty streams,
+     * fences and DMA refill still require the guest device callbacks. */
     PUSH32(g_esp,0x001d7d29u);
-    RECOMP_ABI_CALL(0x00350000u,sub_00350000);
+    if(!td_indexed_ready(_xr_cpu)) {
+        RECOMP_ABI_CALL(0x00350000u,sub_00350000);
+    }
     g_esp+=4;
 }
 #endif

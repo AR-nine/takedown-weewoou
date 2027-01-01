@@ -332,6 +332,11 @@ def display(unit, chunk):
 
 
 def indexed(unit):
+    # The sector fast path bypasses this stream check only on clean input.
+    setup = unit.split("void sub_00359040(void)\n{\n")
+    if len(setup) != 2 or hashlib.sha256((setup[1].split("\n}", 1)[0] + "\n").encode()).hexdigest() != (
+            "616cc4aecec694d9c88c170aa05128949fba9e255f3eaf6231c035fd8d5968b3"):
+        raise ValueError("Changed stream setup ABI, try -NoHle")
     # Keep device setup, DMA ring wrap and post-draw notification at the
     # original call boundaries. Only replace the contiguous U16 writer.
     sig = "void sub_00350000(void)\n{\n"
