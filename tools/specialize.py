@@ -19,6 +19,8 @@ MATH = {"001B0F00": "point", "001B1050": "triangle", "001B23F0": "planes",
         "001CF153": "matrix", "001B2940": "grid"}
 
 AUDITED = {
+    "0017F7E0": "d3ea0850c56415c16aaa9f26bcba46dbbbf43a4273d9e7a53a9f07244e5924b6",
+    "001AFF70": "ecbe616a4ffbee2375364ecea8843246131d2fd782632d59d6978abe9933ffb8",
     "001B2940": "d7ef85e21947b653441b5bc1ab74e3420506024c7a15d67d7b8d36b2be09e76b",
     "001CF153": "021be11b92a673f21f927ce524692db7f981d334a7e57149e0fd3cfff4a75fc8",
     "001B0F00": "19de98a53c85c1bf432051d9a23f0b8a02ea862b580481ab2a5c8d0ebef8a265",
@@ -42,6 +44,7 @@ AUDITED = {
 
 
 CHUNKS = {
+    "0017F7E0": 14, "001AFF70": 16,
     **{va: 18 if va == "001CF153" else 16 for va in MATH},
     **{va: 89 for va in WMA},
     "0003A840": 2, "00044170": 3, "001C7710": 17,
@@ -56,7 +59,46 @@ def emit(path, data):
         path.write_text(data, encoding="utf-8", newline="\n")
 
 
+def paired(body):
+    # Only adjacent self-broadcasts qualify. Keep the shuffle itself so that
+    # calls, stores and final register snapshots see all four guest lanes.
+    if "loc_0017F7E0:" in body:
+        if body.count("XMM_XOR(xmm0, XMM_MEM(esi))") != 1:
+            raise ValueError("Unexpected race update sign mask")
+        return body.replace("XMM_XOR(", "td_ps_sign(")
+    if "loc_001AFF70:" in body:
+        if body.count("XMM_ADD(") != 2 or body.count("XMM_SUB(") != 2:
+            raise ValueError("Unexpected bounding volume operations")
+        return body.replace("XMM_ADD(", "td_ps_op(TD_PS_ADD, ").replace(
+            "XMM_SUB(", "td_ps_op(TD_PS_SUB, ")
+
+    expected = 5 if "loc_00034130:" in body else 21 if "loc_000367C0:" in body else 0
+    if not expected:
+        return body
+
+    def multiply(m):
+        if m["b"] == m["y"]:
+            op = "TD_PS_MUL"
+        elif m["b"] == m["x"]:
+            op = "TD_PS_MUL_LEFT"
+        else:
+            raise ValueError("Unexpected broadcast operand")
+        return f'{m["lead"]}td_ps_op({op}, {m["x"]}, {m["y"]});'
+
+    body, count = re.subn(
+        r"(?P<lead>(?P<b>xmm\d) = XMM_SHUFFLE\((?P=b), (?P=b), 0\); /\* shufps \*/\n"
+        r"    xmm\d = )XMM_MUL\((?P<x>xmm\d), (?P<y>xmm\d|XMM_MEM\([^\n]+?\))\);",
+        multiply, body)
+    if count != expected:
+        raise ValueError("Changed race update broadcast count")
+    return body
+
+
 def specialize(body, audit=False, reference=False, traffic=False):
+    race = "loc_0017F7E0:" in body or "loc_001AFF70:" in body
+    traffic = traffic or race
+    if not reference and traffic:
+        body = paired(body)
     if not reference and "loc_0030780D:" in body:
         body = body.replace("(int32_t)recomp_fist(fp_top(), g_fp_control_word, 32)",
                             "td_pcm_round(fp_top(), g_fp_control_word)")
@@ -85,7 +127,8 @@ def specialize(body, audit=False, reference=False, traffic=False):
     if not reference:
         # The stack and sequential input and output buffers tend
         # to stay on one page each. Never reuse a pointer across a call.
-        for reg in ("t_esi", "t_edi", "t_edx", "t_esp", "t_ecx", "t_eax"):
+        streams = ("t_esi", "t_edi", "t_edx", "t_esp", "t_ecx", "t_eax")
+        for reg in streams + (("t_ebx",) if race else ()):
             pat = (r"\bMEM_(READ|WRITE)(S?)(16|32|F)\((" + reg +
                    r"(?: [+-] -?(?:0x[0-9A-Fa-f]+|[0-9]+))?)(?=[,)])")
             # A vector-heavy loop can have few scalar references to ESP.

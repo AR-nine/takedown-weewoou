@@ -308,6 +308,86 @@ TD_VEC(MUL,*)
 TD_VEC(ADD,+)
 TD_VEC(SUB,-)
 #undef TD_VEC
+
+/* Race update and collision bounds. The generator only selects arithmetic
+ * with a broadcast operand. Keep each binary32 rounding point separate,
+ * including the order of operands on the exceptional scalar path. */
+enum TdPsOp { TD_PS_ADD, TD_PS_SUB, TD_PS_MUL, TD_PS_MUL_LEFT };
+
+#ifdef ESPRESSO
+/* Either signed zero or magnitude in [2^-60,2^60). Even a product or
+ * cancellation of two adjacent inputs then cannot become subnormal.
+ * Classify bits before touching an FPR to preserve signalling NaNs. */
+static inline bool td_ps_lane(uint32_t bits) {
+    uint32_t mag=bits<<1;
+    return !mag || mag-(67u<<24)<(120u<<24);
+}
+
+static inline bool td_ps_vector(RecompXmm v) {
+    return td_ps_lane(v.u[0]) && td_ps_lane(v.u[1]) &&
+           td_ps_lane(v.u[2]) && td_ps_lane(v.u[3]);
+}
+#endif
+
+static inline RecompXmm td_ps_sign(RecompXmm mask, RecompXmm v) {
+#ifdef ESPRESSO
+    /* 0017F7E0 broadcasts a writable stack word before every iteration. */
+    if (__builtin_expect(mask.u[0]==0x80000000u && td_ps_vector(v),1)) {
+        RecompXmm out;
+#pragma GCC unroll 2
+        for (unsigned i=0;i<4;i+=2) {
+            float lo,hi;
+            __asm__ (
+                ".machine push\n\t.machine gekko\n\t"
+                "ps_merge00 %0,%2,%3\n\t"
+                "ps_neg %0,%0\n\t"
+                "ps_merge11 %1,%0,%0\n\t.machine pop"
+                : "=&f"(lo),"=&f"(hi) : "f"(v.f[i]),"f"(v.f[i+1]));
+            out.f[i]=lo;
+            out.f[i+1]=hi;
+        }
+        return out;
+    }
+#endif
+    return XMM_XOR(mask,v);
+}
+
+static inline __attribute__((always_inline))
+RecompXmm td_ps_op(enum TdPsOp op, RecompXmm a, RecompXmm b) {
+#ifdef ESPRESSO
+    RecompXmm v=op==TD_PS_MUL_LEFT?b:a;
+    RecompXmm scale=op==TD_PS_MUL_LEFT?a:b;
+    if (__builtin_expect(td_ps_lane(scale.u[0]) && td_ps_vector(v),1)) {
+        RecompXmm out;
+#pragma GCC unroll 2
+        for (unsigned i=0;i<4;i+=2) {
+            float lo,hi;
+            /* Each pair lives inside a single asm block. Loads from the
+             * reverse-storage register union still use guest lane order. */
+#define TD_PS_BINARY(insn) __asm__ ( \
+                ".machine push\n\t.machine gekko\n\t" \
+                "ps_merge00 %0,%2,%3\n\t" insn "\n\t" \
+                "ps_merge11 %1,%0,%0\n\t.machine pop" \
+                : "=&f"(lo),"=&f"(hi) \
+                : "f"(v.f[i]),"f"(v.f[i+1]),"f"(scale.f[0]))
+            if (op==TD_PS_ADD)
+                TD_PS_BINARY("ps_merge00 %1,%4,%4\n\tps_add %0,%0,%1");
+            else if (op==TD_PS_SUB)
+                TD_PS_BINARY("ps_merge00 %1,%4,%4\n\tps_sub %0,%0,%1");
+            else
+                TD_PS_BINARY("ps_muls0 %0,%0,%4");
+#undef TD_PS_BINARY
+            out.f[i]=lo;
+            out.f[i+1]=hi;
+        }
+        return out;
+    }
+#endif
+    if (op==TD_PS_ADD) return td_vec_ADD(a,b);
+    if (op==TD_PS_SUB) return td_vec_SUB(a,b);
+    return td_vec_MUL(a,b);
+}
+
 #define TD_VIDEO(id) void td_##id(CPUContext *); extern void td_original_##id(void);
 #include "td_video.inc"
 #undef TD_VIDEO

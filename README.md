@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 5da93f0). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 5e00d6a). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Optional SD cache
 
@@ -245,6 +245,65 @@ H264DEC and 512 MiB MEM2 tests. A separate synthetic Cemu test with
 stub decoders passed 21 checks for alternate video selection, an
 unknown second packet and a resolution mismatch. Both final WUHBs
 omit the comparison probes and Top-10 timers.
+
+### Race update and collision bounds on Espresso
+
+Cemu profile 690 sampled 79 intervals with music after 300 race frames
+on `crash1.rws`. The two largest entries were `0017F7E0` (373 calls,
+8.674 s) and `001AFF70` (6,008 calls, 1.830 s). These are accumulated
+timings in the sampled Top-10 lists. Native callees and scheduling can
+contribute to this time.
+
+The update loop uses paired sign changes. Its existing `00034130` and
+`000367C0` callees now multiply pairs by broadcast scalars at 26 audited
+sites. The bounds traversal uses paired adds and subtracts. The generator
+checks each original function hash. Exceptional floats keep their scalar
+operations, with no fused multiply-add substitutions.
+
+In run 694, `TD_RACE_CHECK=ON` compared all 13 race hooks against the
+translation, eight calls per hook including the two new routines. All 104
+matched. Run 696 passed 11,438 checks in 15 suites including PCM and the
+RGBA8 adapter with 512 MiB of MEM2 held. Both distribution packages omit
+the comparison code and Top-10. Only the LAN package links the pilot.
+
+### Cemu race comparison with music
+
+The first 28 complete heartbeat intervals after the first in-race
+`td_pcm_cache` hit give a common sample length for runs 688 and 697.
+Both used the LAN pilot with profiling and replay disabled. The Xbox
+tracks and timing vary between launches. Counts are per frame, and
+phase averages are weighted by presented frames.
+
+| Cemu 2.6 on crash1.rws | Earlier 688 | Packed GX2 and paired singles 697 |
+| --- | ---: | ---: |
+| Presented frames | 195 | 222 |
+| Commands per frame | 123,282 | 123,227 |
+| Matrix vertices per frame | 79,770 | 79,681 |
+| FPS | 6.65 | 7.12 |
+| Guest CPU, ms | 49.0 | 42.6 |
+| NV2A, ms | 83.0 | 84.1 |
+| Vertex unpack, ms | 29.9 | 26.0 |
+| Vertex submission, ms | 31.7 | 35.4 |
+| Texture work, ms | 24.1 | 19.8 |
+| GX2, ms | 13.6 | 9.7 |
+
+The full 697 race sample covered 1,268 frames at 7.07 FPS. The 253
+frames before the music transition averaged 8.09 FPS. After excluding
+the transition interval, 1,008 frames with music averaged 6.86 FPS.
+In 21 sampled race frames GX2 processed 1,437,016 of 1,478,497 matrix
+vertices (97.19%). Run 694 separately covered the impact particle path.
+
+Track 35 delivered 384 compressed blocks with 778 guest callbacks and
+21,878 batched fragments. PCM had zero read-ahead waits. During steady
+music the packet and guest PCM hooks together averaged 0.05 ms per
+presented frame. The tempo test recorded 29 windows at native active
+rate with zero drains. The counters showed zero SSL starvation, AX
+underruns, NV2A rejections, render errors or dropped frames. Release
+smoke test 698 presented 984 frames with no pilot events.
+
+Vertex submission rose in this comparison. The result does not isolate
+a single optimization. Compare the same counters and `gx2_stream32` on
+Espresso before inferring a console FPS change.
 
 ### Cemu race measurements
 
@@ -1149,8 +1208,8 @@ reset across guest calls.
 
 For a private differential build, define `TD_CHECK=1` only for
 `game_hle_hooks.c` and run `python tools/check_audio.py --native-wma <log>`.
-This mode requires all nine race kernels when native WMAv2 bypasses
-the three guest audio helpers. The default requires all twelve kernels.
+This mode requires all 13 race kernels when native WMAv2 bypasses
+the three guest audio helpers. The default requires all 16 kernels.
 The recorder runs the native kernel once, then replays the same inputs
 through the original translation. It checks the order, addresses and
 bytes of memory operations, register state and callback boundaries.
