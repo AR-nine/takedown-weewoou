@@ -15,6 +15,7 @@
 !/tools/specialize.py
 !/src/td_contract.h
 !/src/td_planes.h
+!/src/td_visibility.h
 !/src/td_matrix.h
 !/src/td_grid.h
 !/src/td_triangle.h

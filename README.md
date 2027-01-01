@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 5e00d6a). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with e05daf8). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Optional SD cache
 
@@ -246,6 +246,32 @@ stub decoders passed 21 checks for alternate video selection, an
 unknown second packet and a resolution mismatch. Both final WUHBs
 omit the comparison probes and Top-10 timers.
 
+### Six reflection passes and scene visibility on Espresso
+
+The port specializes two more guest entry points with the source
+fingerprints checked by `tools/specialize.py`. Regenerate the private
+sources when updating an existing build.
+
+- `0003FA20` calls the paired matrix kernel directly for the six faces
+  and interleaves transform rows with paired merges. Exceptional float
+  encodings keep their original bits through the integer shuffle.
+- `001AD5E0` walks signed cell links and calls the paired corner and
+  plane test directly. It sets up a cell only when a visible record
+  requires it and reads the next link after the draw.
+
+Cemu run 715 with `TD_RACE_CHECK=ON` matched the translation in 8/8
+calls for each entry point. The comparison includes the nested math,
+guest memory operations and register state at the call boundaries.
+External draw calls execute once. A reflection sample requires all
+six matrix calls and a visibility sample requires a plane test.
+All 15 instrumented hooks reached their eighth comparison with no
+mismatches. The run reached a particle event 451 frames into the race.
+
+Run 716 passed all 11,553 checks across 15 suites with the external
+runtime, including the CPU1 DMA worker and forced RGBA8 with 512 MiB
+of MEM2 reserved. Both packages disable replay and Top-10 profiling.
+Only the LAN build links the pilot with permanent manual takeover.
+
 ### Race update and collision bounds on Espresso
 
 Cemu profile 690 sampled 79 intervals with music after 300 race frames
@@ -268,24 +294,41 @@ the comparison code and Top-10. Only the LAN package links the pilot.
 
 ### Cemu race comparison with music
 
-The first 28 complete heartbeat intervals after the first in-race
-`td_pcm_cache` hit give a common sample length for runs 688 and 697.
-Both used the LAN pilot with profiling and replay disabled. The Xbox
-tracks and timing vary between launches. Counts are per frame, and
-phase averages are weighted by presented frames.
+The table uses the first 28 complete heartbeat intervals after the
+first in-race `td_pcm_cache` hit. All three LAN runs used the pilot
+with profiling probes and replay disabled. Phase means include every
+`runtime_progress` record between the two heartbeats, weighted by
+`profile_frames`. The frame totals match the presentation deltas.
+The sample durations for 697 and 717 were 31.185 s and 28.238 s.
 
-| Cemu 2.6 on crash1.rws | Earlier 688 | Packed GX2 and paired singles 697 |
-| --- | ---: | ---: |
-| Presented frames | 195 | 222 |
-| Commands per frame | 123,282 | 123,227 |
-| Matrix vertices per frame | 79,770 | 79,681 |
-| FPS | 6.65 | 7.12 |
-| Guest CPU, ms | 49.0 | 42.6 |
-| NV2A, ms | 83.0 | 84.1 |
-| Vertex unpack, ms | 29.9 | 26.0 |
-| Vertex submission, ms | 31.7 | 35.4 |
-| Texture work, ms | 24.1 | 19.8 |
-| GX2, ms | 13.6 | 9.7 |
+| Cemu 2.6 on crash1.rws | Earlier 688 | Packed GX2 697 | CPU1 worker and native hooks 717 |
+| --- | ---: | ---: | ---: |
+| Presented frames | 195 | 222 | 267 |
+| Commands per frame | 123,282 | 123,227 | 120,200 |
+| Matrix vertices per frame | 79,770 | 79,681 | 79,981 |
+| FPS | 6.65 | 7.12 | 9.46 |
+| Guest residual, ms | 49.25 | 42.20 | 35.25 |
+| NV2A, ms | 83.47 | 83.26 | 53.33 |
+| Vertex unpack, ms | 30.07 | 25.70 | 13.97 |
+| Vertex submission, ms | 31.88 | 35.11 | 20.49 |
+| Texture work, ms | 24.25 | 19.58 | 24.22 |
+| GX2, ms | 13.08 | 9.72 | 11.64 |
+
+Run 717 presented 32.8% more frames per second than 697. Texture
+and GX2 times increased in this sample. Command counts, music and
+traffic vary between launches. The CPU1 worker overlaps selected
+linear DMA submissions with guest execution on CPU2. The residual
+`guest_us` now undercounts overlapping work. Avoid summing nested
+counters or treating these emulator results as console timings.
+
+Across the longer 717 race window, 1,101 presented frames averaged
+10.29 FPS. The 832 frames measured from the first heartbeat after
+the PCM hit averaged 10.05 FPS. In 18 sampled race frames the GX2
+stream handled 1,090,984 of 1,334,927 matrix vertices (81.73%).
+The CPU handled the remaining 243,943, including reflection work.
+The full run logged 173,275,216 accepted NV2A commands, no rejects,
+no dropped frames and no render errors. Console timing and a visual
+check of the glass in motion are still needed.
 
 The full 697 race sample covered 1,268 frames at 7.07 FPS. The 253
 frames before the music transition averaged 8.09 FPS. After excluding

@@ -15,10 +15,12 @@ WMA = {
     "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
 }
 
-MATH = {"001B0F00": "point", "001B1050": "triangle", "001B23F0": "planes",
+MATH = {"001AD5E0": "visibility", "001B0F00": "point", "001B1050": "triangle", "001B23F0": "planes",
         "001CF153": "matrix", "001B2940": "grid"}
 
 AUDITED = {
+    "0003FA20": "cc84ccac8d3d957f3cb6d67f343ac267e39700c157685dfd37dbb6d2dea0b741",
+    "001AD5E0": "877e4393d3c7d406118b391d82b22dd1db56de18f2e13e1ea52710279bbf54a5",
     "0017F7E0": "d3ea0850c56415c16aaa9f26bcba46dbbbf43a4273d9e7a53a9f07244e5924b6",
     "001AFF70": "ecbe616a4ffbee2375364ecea8843246131d2fd782632d59d6978abe9933ffb8",
     "001B2940": "d7ef85e21947b653441b5bc1ab74e3420506024c7a15d67d7b8d36b2be09e76b",
@@ -45,7 +47,8 @@ AUDITED = {
 
 CHUNKS = {
     "0017F7E0": 14, "001AFF70": 16,
-    **{va: 18 if va == "001CF153" else 16 for va in MATH},
+    "0003FA20": 2,
+    **{va: {"001CF153": 18, "001AD5E0": 15}.get(va, 16) for va in MATH},
     **{va: 89 for va in WMA},
     "0003A840": 2, "00044170": 3, "001C7710": 17,
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
@@ -62,6 +65,14 @@ def emit(path, data):
 def paired(body):
     # Only adjacent self-broadcasts qualify. Keep the shuffle itself so that
     # calls, stores and final register snapshots see all four guest lanes.
+    if "loc_0003FA20:" in body:
+        # The four unpack operations interleave each pair of world rows.
+        for half, first in (("LOW", 0), ("HIGH", 2)):
+            op = f"XMM_UNPACK_{half}("
+            if body.count(op) != 2:
+                raise ValueError("Changed reflection matrix transpose")
+            body = body.replace(op, f"td_ps_interleave({first}, ")
+        return body
     if "loc_0017F7E0:" in body:
         if body.count("XMM_XOR(xmm0, XMM_MEM(esi))") != 1:
             raise ValueError("Unexpected race update sign mask")
@@ -156,9 +167,17 @@ def specialize(body, audit=False, reference=False, traffic=False):
         body = re.sub(r"MEM_WRITE32\(((?:t_eax \+ )?0x752F[0-9A-F]{2}),",
                       r"TD_STREAM_WRITE32(records,\1,", body)
 
+    # Fuse only the pure, separately audited math kernels. Replay their
+    # original operations inside the parent's tape. All other external
+    # calls (especially draw submissions) must still run exactly once.
+    child = ("001CF153" if "loc_0003FA20:" in body else
+             "001B23F0" if "loc_001AD5E0:" in body else None)
     def edge(m):
         call = m[0]
-        if audit:
+        if child and call == f"RECOMP_ABI_CALL(0x{child}u, sub_{child});":
+            mode = "reference" if reference else "record" if audit else "fast"
+            call = f"{mode}_{child}({'tape' if audit else ''});"
+        elif audit:
             target = "_icall_target" if "ICALL" in call else "_jt" if "ITAIL" in call else "0"
             call = f"TD_EDGE({target}, {call[:-1]});"
         return "do {" + publish + call + reload + "} while (0);"

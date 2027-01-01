@@ -2,6 +2,7 @@
  * planes. This header is also instantiated with traceable loads. */
 #ifdef TD_PLANES_RECORD
 static void record_001B23F0(TdTape *tape) {
+    tape->math_calls++;
 #else
 static void fast_001B23F0(void) {
 #endif

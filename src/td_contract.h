@@ -28,7 +28,7 @@ static void td_state(CPUContext *c,TdState *s,bool restore) {
 typedef struct {
     jmp_buf abort_replay;
     bool replay, full;
-    unsigned pos, size;
+    unsigned pos, size, math_calls;
     uint8_t data[4*1024*1024];
     TdState before, after;
 } TdTape;
@@ -113,25 +113,31 @@ static void td_boundary(TdTape *t,CPUContext *c,uint32_t addr,int mode) {
 #undef XMM_STORE
 #undef XMM_LOAD_LOW
 #undef XMM_STORE_LOW
+#undef XMM_STORE_HIGH
 #define MMX_MEM(a) TD_GET(a,RecompMmx,xr_mmx_load_ctx(_xr_cpu,read_va))
 #define XMM_MEM(a) TD_GET(a,RecompXmm,xr_xmm_load_ctx(_xr_cpu,read_va))
 #define MMX_STORE(a,v) TD_PUT(a,v,RecompMmx,xr_mmx_store_ctx(_xr_cpu,write_va,output))
 #define XMM_STORE(a,v) TD_PUT(a,v,RecompXmm,xr_xmm_store_ctx(_xr_cpu,write_va,output))
 #define XMM_LOAD_LOW(d,a) do { (d).u[0]=MEM_READ32(a); (d).u[1]=MEM_READ32((a)+4); } while(0)
+#define XMM_STORE_HIGH(a,v) do { MEM_WRITE32(a,(v).u[2]); MEM_WRITE32((a)+4,(v).u[3]); } while(0)
 #define XMM_STORE_LOW(a,v) do { MEM_WRITE32(a,(v).u[0]); MEM_WRITE32((a)+4,(v).u[1]); } while(0)
 #define xr_mmx_store_pair(c,a,l,h) do { MMX_STORE(a,l); MMX_STORE((a)+8,h); } while(0)
 #pragma GCC push_options
 #pragma GCC optimize ("O1","fp-contract=off")
+static void record_001CF153(TdTape *);
+static void reference_001CF153(TdTape *);
+static void record_001B23F0(TdTape *);
+static void reference_001B23F0(TdTape *);
 #include "td_checks.inc"
 #pragma GCC pop_options
 
 typedef void (*TdRun)(TdTape *);
 static TdTape trace;
 static atomic_flag busy=ATOMIC_FLAG_INIT;
-static void td_compare(unsigned va,unsigned sample,TdRun record,TdRun reference) {
+static bool td_compare(unsigned va,unsigned sample,TdRun record,TdRun reference) {
     CPUContext *c=(xr_recomp_current)();
     TdTape *t=&trace;
-    t->pos=0; t->replay=false; t->full=false;
+    t->math_calls=0; t->pos=0; t->replay=false; t->full=false;
     td_state(c,&t->before,false);
     record(t);
     td_state(c,&t->after,false);
@@ -145,16 +151,20 @@ static void td_compare(unsigned va,unsigned sample,TdRun record,TdRun reference)
         if (t->pos!=t->size || memcmp(&end,&t->after,sizeof end)) result=3;
     }
     td_state(c,&t->after,true);
-    if (sample==1 || sample==8 || result || t->full)
-        xr_telemetry_note("telemetry=kernel_check va=%08x sample=%u result=%d pos=%u bytes=%u",
-                          va,sample,t->full?4:result,t->pos,t->size);
+    bool parent=va==0x0003fa20u||va==0x001ad5e0u;
+    /* Do not count an empty visibility list or skipped cubemap. */
+    if(parent&&!result&&!t->full&&t->math_calls<(va==0x0003fa20u?6u:1u))return false;
+    if (parent || sample==1 || sample==8 || result || t->full)
+        xr_telemetry_note("telemetry=kernel_check va=%08x sample=%u result=%d pos=%u bytes=%u math=%u",
+                          va,sample,t->full?4:result,t->pos,t->size,t->math_calls);
+    return true;
 }
 
 #define TD_KERNEL(id) void sub_##id(void) { \
     td_game_event(0x##id); \
     static atomic_uint samples; \
     if (atomic_load(&samples)<8 && !atomic_flag_test_and_set(&busy)) { \
-        td_compare(0x##id,atomic_fetch_add(&samples,1)+1,record_##id,reference_##id); \
+        if(td_compare(0x##id,atomic_load(&samples)+1,record_##id,reference_##id))atomic_fetch_add(&samples,1); \
         atomic_flag_clear(&busy); \
     } else fast_##id(); \
 }

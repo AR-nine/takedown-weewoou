@@ -673,6 +673,34 @@ static inline void td_matrix_row(RecompXmm *out,const float a[4],const float b[4
     }
 }
 
+/* A face uses two pairs of rows to transpose a composed 4x4 transform.
+ * Keep unusual bit patterns on the integer path. Paired-single loads
+ * would otherwise quiet NaNs or flush a denormal before the shuffle. */
+static inline RecompXmm td_ps_interleave(unsigned first,RecompXmm a,RecompXmm b){
+#ifdef ESPRESSO
+    if(__builtin_expect(td_ps_vector(a)&&td_ps_vector(b),1)){
+        RecompXmm result;
+#pragma GCC unroll 2
+        for(unsigned i=0;i<2;i++){
+            float left,right;
+            __asm__ (
+                ".machine push\n\t.machine gekko\n\t"
+                "ps_merge00 %0,%2,%3\n\t"
+                "ps_merge11 %1,%0,%0\n\t.machine pop"
+                : "=&f"(left),"=&f"(right)
+                : "f"(a.f[first+i]),"f"(b.f[first+i]));
+            result.f[2*i]=left;
+            result.f[2*i+1]=right;
+        }
+        return result;
+    }
+#endif
+    return first?XMM_UNPACK_HIGH(a,b):XMM_UNPACK_LOW(a,b);
+}
+
+/* Generated parents precede their inlined math helpers in VA order. */
+static void fast_001CF153(void);
+static void fast_001B23F0(void);
 #include "td_kernels.inc"
 // Separate an impact pause from a user pause. Publish no guest pointers.
 #include <stdatomic.h>

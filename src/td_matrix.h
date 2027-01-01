@@ -2,6 +2,7 @@
  * every original read even where a normal RAM row is reused. */
 #ifdef TD_MATRIX_RECORD
 static void record_001CF153(TdTape *tape){
+    tape->math_calls++;
 #else
 static void fast_001CF153(void){
 #endif
