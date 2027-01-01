@@ -1,12 +1,38 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 113db7e). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with aee6365). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
 - `takedown_weewoou.wuhb` uses physical controllers only.
 - `takedown_lan.wuhb` starts an unattended diagnostic drive. Leave the pads neutral when launching. Any button or either stick beyond a radial 10% dead zone on the GamePad or any of four Pro channels cancels automation on the next input scan for the rest of the process. Restart the app to rearm. The LAN receiver shows `td_pilot manual=1` on takeover.
 - The driver watches successful resource opens, pulses Start/A through skippable movies and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
+
+## Native matrix and collision checks
+
+The private profile of the race after frame 300 (run 573, with WMAv2)
+identified the reflection pass at `0003FA20`. Its matrix helper
+`001CF153` multiplies four rows using paired singles with separate
+rounding for products and sums. It reads both input matrices before
+publishing the result so in-place transforms work. The profile measures
+the caller as a whole, with no isolated cost for the helper.
+
+The mesh traversal at `001B2940` accounted for 516.8 ms of self time
+over 22,902 calls in that trace. The native loop expands shared corners
+once per face and preserves the guest contact callback and early exit.
+
+Use `-DTD_RACE_CHECK=ON` for a private LAN build. Regenerate the
+specializations from the local translation before configuring CMake.
+The first eight calls of each instrumented kernel record the guest
+accesses and call boundaries. Replay checks output bytes and CPU state
+without applying callbacks twice. Run 640 passed 8/8 samples for each
+new kernel. These samples do not cover all possible inputs. Restore
+`-DTD_RACE_CHECK=OFF` for deployment.
+
+Run 650 passed 10,460 checks in 12 Cemu suites. The SSL contract
+covers immediate same-producer refill after a drain. Run 644 before
+the final prefetch change kept 1.000x active pitch but ran out of PCM
+three times. Correct pitch alone does not establish continuous playback.
 
 ## SSL recovery and guest memory on Espresso
 
