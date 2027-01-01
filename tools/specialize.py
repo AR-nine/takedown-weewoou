@@ -15,7 +15,12 @@ WMA = {
     "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
 }
 
+MATH = {"001B0F00": "point", "001B1050": "triangle", "001B23F0": "planes"}
+
 AUDITED = {
+    "001B0F00": "19de98a53c85c1bf432051d9a23f0b8a02ea862b580481ab2a5c8d0ebef8a265",
+    "001B1050": "751db9c79179159c8b2d2cddaa5ad0d5fad2dab012392a29f8af587d22177d1a",
+    "001B23F0": "413ae2c534dc588b87a304407fe6d55a7f7c27a6dd6b55e634353baad05efd5c",
     **WMA,
     "0003A840": "e93e6d4b68ca8f5fe00eacb7172e3ec29ee8e8ab44271593a19f25b1fec2572e",
     "00044170": "7b3d41bec93a41325ffe2b7403934bce0d15fbaff006f7995665e04b41bd33b3",
@@ -34,6 +39,7 @@ AUDITED = {
 
 
 CHUNKS = {
+    **{va: 16 for va in MATH},
     **{va: 89 for va in WMA},
     "0003A840": 2, "00044170": 3, "001C7710": 17,
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
@@ -214,8 +220,16 @@ def main(src, out):
             unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
             if va in WMA or va in ("00307617", "002CD892"):
                 continue
-            includes.append("static void fast_" + va + "(void){\n" + specialize(body, traffic=chunk in (2, 3, 15, 17)) + "}\n")
-            for tag in ("record", "reference"):
+            if va in MATH:
+                # Include the same hand-written kernel under the live and
+                # recording accessors. Replay uses the original translation.
+                header = f'#include "td_{MATH[va]}.h"\n'
+                mode = f"TD_{MATH[va].upper()}_RECORD"
+                includes.append(header)
+                checks.append(f"#define {mode} 1\n{header}#undef {mode}\n")
+            else:
+                includes.append("static void fast_" + va + "(void){\n" + specialize(body, traffic=chunk in (2, 3, 15, 17)) + "}\n")
+            for tag in (("reference",) if va in MATH else ("record", "reference")):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
                               specialize(body, True, tag == "reference", traffic=chunk in (2, 3, 15, 17)) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")

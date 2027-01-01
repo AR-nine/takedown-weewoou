@@ -17,12 +17,12 @@ target_link_libraries(xr_default_entry PUBLIC ${runtime_libs})
 file(GLOB chunks CONFIGURE_DEPENDS "${GUEST_DIR}/recomp_[0-9]*.c")
 option(TD_HLE "Use verified native game hooks" ON)
 if(TD_HLE)
-    foreach(chunk 0002 0003 0012 0015 0017 0086 0089)
+    foreach(chunk 0002 0003 0012 0015 0016 0017 0086 0089)
         list(REMOVE_ITEM chunks "${GUEST_DIR}/recomp_${chunk}.c")
         list(APPEND chunks "${CMAKE_CURRENT_BINARY_DIR}/native/recomp_${chunk}.c")
     endforeach()
     set_source_files_properties(src/game_hle_hooks.c PROPERTIES
-        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/native;${GUEST_DIR}"
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/native;${GUEST_DIR};${CMAKE_CURRENT_SOURCE_DIR}/src"
         COMPILE_DEFINITIONS TD_HLE=1 COMPILE_OPTIONS "-O3;-ffp-contract=off")
 endif()
 add_library(port_guest OBJECT ${chunks} "${GUEST_DIR}/recomp_dispatch.c" "${GUEST_DIR}/recomp_stubs_unresolved.c")

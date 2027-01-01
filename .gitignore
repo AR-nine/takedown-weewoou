@@ -13,6 +13,9 @@
 !/.gitattributes
 !/tools/specialize.py
 !/src/td_contract.h
+!/src/td_planes.h
+!/src/td_triangle.h
+!/src/td_point.h
 !/tools/check_audio.py
 !/src/video_native.h
 !/src/video_check.h

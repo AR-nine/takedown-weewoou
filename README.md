@@ -601,3 +601,73 @@ After a drain, `ssl_refill_irq` reports both notifier words, ownership
 and the repaired mask. `ssl_refill_resumed` means new PCM actually
 advanced. Check that WMA and SSL counts continue to increase. The
 normal playlist transition remains responsible for EOF.
+
+### Collision and visibility kernels on Espresso
+
+Cemu profile 573 used native WMAv2 and the optional function timer.
+Starting 300 presentations after pilot phase 6 in `crash1.rws`, 83
+intervals with advancing music covered presentations 4431 through
+4879 and included an impact. These sums count only intervals in
+which a function made the Top 10. They are selection data, not
+wall-clock savings.
+
+| Guest VA | Operation | Intervals | Calls | Profiled µs |
+| --- | --- | ---: | ---: | ---: |
+| 001B23F0 | Classify eight corners against six clipping planes | 83 | 637,711 | 1,217,695 |
+| 001B0F00 | Expand packed collision mesh points from the cell origin | 80 | 1,204,328 | 1,022,319 |
+| 001B1050 | Sphere and triangle contact test | 77 | 361,762 | 967,054 |
+
+The three native kernels are compiled into `game_hle_hooks.c`. The
+generator fingerprints the original functions in chunk 0016 before
+redirecting direct and indirect calls. Clipping uses Espresso Paired
+Singles with separate multiply, add and subtract operations. The last
+corner publishes the original scratch lanes. Point expansion retains
+the exact division and the fourth lane. Sphere tests preserve guest
+normalization and dot-product calls. Page mappings are checked and
+reset across guest calls.
+
+For a private differential build, define `TD_CHECK=1` only for
+`game_hle_hooks.c` and run `python tools/check_audio.py --native-wma <log>`.
+This mode requires all nine race kernels when native WMAv2 bypasses
+the three guest audio helpers. The default requires all twelve kernels.
+The recorder runs the native kernel once, then replays the same inputs
+through the original translation. It checks the order, addresses and
+bytes of memory operations, register state and callback boundaries.
+Only samples 1 and 8 and any exceptions are logged on each hook.
+
+Cemu suite 577 passed 10,210 checks across 12 suites. Run 576 passed
+8/8 comparisons per new function and 72/72 across the nine exercised
+race hooks. Run 578 used a separate fault-injection image on
+`crash1.rws`. It changed both bank-complete status bytes to busy on
+voice 0046 at SSL counts 185 and 186. The first retry saw two
+`8001` words, repaired mask 3 and resumed with 32 new PCM frames.
+The gap measured 174 VP periods (116 ms). Between the last heartbeat
+before injection and the end of this run, WMA packets went from
+267 to 400 and SSL packets from 185 to 315. Neither packaged image
+contains the injected fault, replay instrumentation or Top-10 timers.
+
+Standard boot 579 reached 1,150 queued frames without a pilot.
+LAN run 580 reached 6,507 presentations in 420.45 s, including
+2,291 presentations after the driving phase started. It recorded
+320,147,027 accepted NV2A methods, zero rejections, render errors,
+dropped frames or AX underruns. WMAv2 advanced to 1,004 packets and
+SSL to 896. Track 21 finished and track 24 started. There were 43
+late SSL refills and two impact resumes. No forced IRQ was needed.
+The host logged an XAudio2 device refresh error at startup as in the
+baseline. Audio progress was measured in the mixer and AX counters.
+
+| Cemu, presentations after pilot phase 6 | Earlier LAN 570 | Updated LAN 580 |
+| --- | ---: | ---: |
+| 300 to 1,200, guest CPU ms/frame | 60.95 | 56.30 |
+| 300 to 1,200, FPS | 6.805 | 6.327 |
+| 300 to 2,100, guest CPU ms/frame | 64.56 | 61.65 |
+| 300 to 2,100, texture ms/frame | 20.27 | 24.75 |
+| 300 to 2,100, FPS | 6.606 | 6.651 |
+
+Both runs used native WMAv2 with Top-10 off. Times are weighted
+by `profile_frames` and FPS uses cumulative presentations and
+elapsed milliseconds at the bounding heartbeats. Different tracks
+and collision timings make this an indicative comparison. The
+longer window shows 4.5% less guest CPU time and similar overall
+throughput. Repeat on hardware to measure Espresso timing and
+confirm recovery during a natural drain.

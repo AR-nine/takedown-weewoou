@@ -499,6 +499,47 @@ static inline int32_t td_pcm_round(double x, uint16_t cw) {
     if (frac>0.5 || (frac==0.5 && (i&1))) i+=delta<0?-1:1;
     return i;
 }
+/* Classify a corner against two planes at once. Keep a pair inside
+ * one asm block so GCC cannot spill the second lane as a scalar.
+ * No PSQ state, reciprocal estimates or multiply-add contraction.
+ * The final corner uses the reference helper to publish all scratch lanes. */
+static inline __attribute__((always_inline))
+unsigned td_corner_mask(const RecompXmm *planes, RecompXmm v) {
+    RecompXmm distance;
+#pragma GCC unroll 2
+    for (unsigned i=0;i<4;i+=2) {
+#ifdef ESPRESSO
+        float lo,hi;
+        __asm__ (
+            ".machine push\n\t.machine gekko\n\t"
+            "ps_merge00 %0,%5,%6\n\t"
+            "ps_merge00 %1,%7,%8\n\t"
+            "ps_muls0 %0,%0,%2\n\t"
+            "ps_muls0 %1,%1,%3\n\t"
+            "ps_add %0,%0,%1\n\t"
+            "ps_merge00 %1,%9,%10\n\t"
+            "ps_muls0 %1,%1,%4\n\t"
+            "ps_add %0,%0,%1\n\t"
+            "ps_merge00 %1,%11,%12\n\t"
+            "ps_sub %0,%0,%1\n\t"
+            "ps_merge11 %1,%0,%0\n\t.machine pop"
+            : "=&f"(lo),"=&f"(hi)
+            : "f"(v.f[0]),"f"(v.f[1]),"f"(v.f[2]),
+              "f"(planes[0].f[i]),"f"(planes[0].f[i+1]),
+              "f"(planes[1].f[i]),"f"(planes[1].f[i+1]),
+              "f"(planes[2].f[i]),"f"(planes[2].f[i+1]),
+              "f"(planes[3].f[i]),"f"(planes[3].f[i+1]));
+        distance.f[i]=lo;
+        distance.f[i+1]=hi;
+#else
+        for(unsigned j=i;j<i+2;j++)
+            distance.f[j]=((v.f[0]*planes[0].f[j]+v.f[1]*planes[1].f[j])
+                           +v.f[2]*planes[2].f[j])-planes[3].f[j];
+#endif
+    }
+    return XMM_MOVEMASK(distance);
+}
+
 #include "td_kernels.inc"
 // Separate an impact pause from a user pause. Publish no guest pointers.
 #include <stdatomic.h>
