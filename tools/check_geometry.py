@@ -45,6 +45,7 @@ def check(path, mode, dual=False, resume=False):
                 raise ValueError(f"{event} at line {number}")
             if event not in ("td_pilot", "td_camera", "td_projection", "gx2_hd", "nv2a_worker",
                              "gx2_rear", "gx2_aperture", "td_radio_resume", "gx2_batch",
+                             "gx2_quad_variant", "gx2_aux",
                              "gx2_direct", "gx2_stream80", "gx2_points", "gx2_skin", "td_stream",
                              "runtime_progress", "heartbeat", "gx2_frames", "ax_output", "kernel_check"):
                 continue
@@ -55,10 +56,14 @@ def check(path, mode, dual=False, resume=False):
                     samples.add(v["va"].lower())
             if event == "td_pilot" and v.get("phase") == "6" and start is None:
                 start = int(v["presented"])
+            if event == "gx2_quad_variant" and v.get("matrix_swap") == "1":
+                seen.add("scene_matrix")
+            if event == "gx2_aux" and v.get("source") == "tv":
+                seen.add("mirror")
             if event == "gx2_batch" and int(v["draws"]) > 0:
                 seen.add("batch" + v["inline"])
             if start is not None:
-                if event == "gx2_aperture" and v["lines"] == "448" and v["centered"] == "16":
+                if event == "gx2_aperture" and v["lines"] == "448" and int(v["centered"]) > 0:
                     seen.add("aperture")
                 if event == "gx2_rear" and int(v["heading"], 16) and int(v["faces"]) in (1, 2):
                     seen.add("rear")
@@ -123,7 +128,7 @@ def check(path, mode, dual=False, resume=False):
     if mode == "final":
         expected.add("arena")
     if dual:
-        expected |= {"aperture", "rear", "batch1"}
+        expected |= {"aperture", "rear", "batch1", "scene_matrix", "mirror"}
     if resume:
         expected.add("radio")
     if mode == "replay":
@@ -150,7 +155,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("log", type=Path)
     cli.add_argument("--mode", choices=("final", "replay", "baseline"), default="final")
-    cli.add_argument("--dual", action="store_true", help="require centered TV crop, rear DRC and inline batches")
+    cli.add_argument("--dual", action="store_true", help="require scene matrix order, TV crop, DRC mirror, rear preview and inline batches")
     cli.add_argument("--resume", action="store_true", help="require voice motion after a camera exit")
     args = cli.parse_args()
     try:

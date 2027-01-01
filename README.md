@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 1b05af6). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 3225b14). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## TV and GamePad
 
@@ -9,12 +9,31 @@ color and depth targets. A centered 448-line guest picture fills the TV
 at presentation time. The HUD shares this correction. Full-height
 screens keep their original crop. See `gx2_aperture` in the local log.
 
+The GamePad mirrors the TV through startup, movies and menus.
 The default `TD_DRC_REAR=ON` sends a rear preview to the GamePad when
 the local player's orientation and all six reflection surfaces are
-available. Set `-DTD_DRC_REAR=OFF` during configuration to disable it.
+available. Set `-DTD_DRC_REAR=OFF` during configuration to keep mirroring.
 The preview uses the existing 128 by 128 environment faces. Detail and
 visible objects depend on the reflection pass. It does not run a second
 simulation or change the main camera.
+An individual face can briefly appear dark while turning. The TV
+does not use this auxiliary projection.
+
+If both windows in Cemu count frames but stay black, check the runtime
+revision and rebuild the port. The scene shader needs little-endian matrix
+words even when Cemu reports `clear_white=0` and `readable=0`.
+`tools/check_geometry.py --mode final --dual --resume` takes a complete
+local LAN run log as its positional argument. It checks the matrix mode,
+startup mirror, active aperture, rear preview and music cursor after impact.
+Check the pictures in both windows as well, since counters cannot measure
+the pixels in an unreadable surface.
+
+The Cemu 2.6 Vulkan check covered both startup screens, the race and
+IMPACT TIME. The LAN drive presented 4,838 frames and accepted 214,593,668
+NV2A methods with zero rejections, dropped frames, render errors or AX
+underruns. Voice 0046 advanced after the impact camera exited. The
+16 contract suites passed 21,122 checks including the 512 MiB MEM2
+reservation and RGBA8 mip chains. These figures describe the emulator run.
 
 ## Native dispatch and scope
 

@@ -60,6 +60,9 @@ uint32_t hal_xr_rear_heading(void){
     return atomic_exchange_explicit(&rear_heading,0,memory_order_acquire);
 }
 
+/* Keep the GamePad useful before the first complete reflection pass. */
+bool hal_xr_aux_mirror(void){return true;}
+
 #ifndef TD_SYNTHETIC
 extern void sub_001D7040(void);
 extern void sub_00350000(void);
