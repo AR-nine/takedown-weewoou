@@ -7,6 +7,7 @@ bool td_fixture(unsigned va,bool native) {
     switch(va){
         PAIR(00011570); PAIR(00031330);
         PAIR(001066A0); PAIR(00106590);
+        PAIR(00114270); PAIR(00106500);
         default: return false;
     }
 }

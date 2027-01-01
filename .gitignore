@@ -83,3 +83,5 @@ wiiu_cache/
 !/tools/native_contract.c
 !/src/native/physics/td_velocity.h
 !/src/native/physics/td_torque.h
+!/src/native/physics/td_bounds.h
+!/src/native/physics/td_impulse.h

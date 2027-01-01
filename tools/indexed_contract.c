@@ -90,6 +90,13 @@ static void native_cases(unsigned va){
         }
         put(SP,0xabcdef00);put(SP+4,M);put(SP+8,V);
         switch(va){
+            case 0x00114270:
+                thread.frame.eax=P;put(P+4,M);put(P+8,V);
+                break;
+            case 0x00106500:
+                thread.frame.eax=P;thread.ecx=V;put(SP+4,D);put(P+0x204,M);
+                if(k==0)put(SP+4,M+0x30);
+                break;
             case 0x001066a0:
                 thread.ecx=P;put(P+0x204,M);put(SP+4,V);
                 if(k==1)thread.frame.eax=V;
@@ -259,6 +266,7 @@ int main(void){
        xr_recomp_attach(&cpu,&thread,&imports,NULL)){
         native_cases(0x00011570);native_cases(0x00031330);
         native_cases(0x001066A0);native_cases(0x00106590);
+        native_cases(0x00114270);native_cases(0x00106500);
         check(xr_recomp_detach(&cpu));
     }else check(false);
     if(nt)xr_nt_destroy(nt);
