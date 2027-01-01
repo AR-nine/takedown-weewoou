@@ -585,3 +585,19 @@ No prolonged stop or idle retry occurred in this gameplay run. The
 retry path was exercised by the contract. Recheck on Wii U hardware
 to establish the original timing and identify any remaining stalled
 handle.
+
+### Music refill after the last queued bank
+
+The Wii U trace at frame 3814 stopped at 2,147 WMA packets and
+3,445 SSL packets. Voice 0046 stayed active with both banks empty
+for about 454 seconds. There was no decoder EOF. The trace did not
+record the guest notifier bytes, so the precise lost wakeup still
+needs a console trace.
+
+The port attaches a source generation to the native 7,431-byte music
+stream on its first successful block. EOF, failure and close disarm
+that generation. Use the matching core with `xr_apu_watch_ssl`.
+After a drain, `ssl_refill_irq` reports both notifier words, ownership
+and the repaired mask. `ssl_refill_resumed` means new PCM actually
+advanced. Check that WMA and SSL counts continue to increase. The
+normal playlist transition remains responsible for EOF.

@@ -1,8 +1,18 @@
 /* Compile the external mixer in this target without changing its ABI.
  * Only the port can correlate a paused music voice with game updates. */
 #define xr_apu_clock td_runtime_clock
+#define xr_apu_mmio_create td_runtime_create
 #include "xr_apu_mmio.c"
 #undef xr_apu_clock
+#undef xr_apu_mmio_create
+
+extern uint32_t td_wma_generation(void);
+XrApuMmio *xr_apu_mmio_create(XrMemory *m) {
+    XrApuMmio *a=td_runtime_create(m);
+    if(a)xr_apu_watch_ssl(a,0x46,td_wma_generation);
+    return a;
+}
+
 #ifdef TD_SSL_CHECK
 #include <stdatomic.h>
 #endif

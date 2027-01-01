@@ -24,13 +24,16 @@ extern void td_original_00302EF3(void);
 #include <coreinit/time.h>
 #include "wma_native.h"
 static atomic_uint decode_total_us, decode_blocks;
+/* The mixer only observes a token, never the decoder or guest RAM.
+ * Reopening the same XMedia object creates a new source generation. */
+static atomic_uint next_source, live_source;
 extern void sub_00302284(void);
 
 enum { TD_WMA_BLOCK=7431, TD_WMA_SLOTS=4 };
 typedef struct {
     atomic_uint id;
     TDWma *codec;
-    unsigned used, blocks, align, track;
+    unsigned used, blocks, align, track, source;
     uint8_t bytes[TD_WMA_BLOCK];
     bool drained,failed;
 #ifdef TD_WMA_CHECK
@@ -64,8 +67,13 @@ static uint32_t td_music_arg(CPUContext *_xr_cpu,unsigned offset) {
     return args?load32(args+offset):0;
 }
 
+static void td_music_end_source(TdMusic *m) {
+    unsigned expected=m->source;
+    if(expected)atomic_compare_exchange_strong(&live_source,&expected,0);
+}
 static void td_music_close(TdMusic *m) {
     if (!m) return;
+    td_music_end_source(m);
     if(m->codec) td_wma_close(m->codec);
     m->codec=NULL;
     atomic_store(&m->id,0);
@@ -88,7 +96,7 @@ static void td_music_new(CPUContext *_xr_cpu,uint32_t id) {
         m->codec=td_wma_open(rate,avg,align,2,34816,15);
         if(!m->codec){atomic_store(&m->id,0);return;}
         m->failed=m->drained=false;
-        m->used=m->blocks=0;
+        m->used=m->blocks=m->source=0;
         /* Guest playlist entry selected by 001537C0, for diagnostics only. */
         const uint8_t *entry=td_music_ptr(_xr_cpu,0x4115e8u+0x554u,4,XR_ACCESS_READ);
         m->track=entry && align==TD_WMA_BLOCK?load32(entry):UINT32_MAX;
@@ -115,7 +123,14 @@ static bool td_music_append(TdMusic *m,const uint8_t *src,unsigned count) {
         if (++m->blocks<=2 || !(m->blocks&63) || result<0)
             xr_telemetry_note("telemetry=td_wma_decode decoder=%08x packet=%u result=%d ready=%u us=%u",
                 atomic_load(&m->id),m->blocks,result,td_wma_available(m->codec),(unsigned)OSTicksToMicroseconds(ticks));
-        if (result<0) return false;
+        if (result<0) {
+            td_music_end_source(m);
+            return false;
+        }
+        if(!m->source && m->align==TD_WMA_BLOCK && m->track<44) {
+            m->source=atomic_fetch_add(&next_source,1)+1;
+            atomic_store(&live_source,m->source);
+        }
     }
     return true;
 }
@@ -207,6 +222,7 @@ static unsigned td_music_next(CPUContext *_xr_cpu,TdMusic *m,uint32_t id) {
             PUSH32(g_esp,0x003029b7);
             sub_00302284();
             if(g_eax==6) {
+                td_music_end_source(m);
                 if(td_wma_feed(m->codec,NULL,0)<0)break;
                 m->drained=true;
                 xr_telemetry_note("telemetry=td_wma_eof decoder=%08x blocks=%u partial=%u track=%u",id,m->blocks,m->used,m->track);
@@ -233,6 +249,7 @@ static unsigned td_music_next(CPUContext *_xr_cpu,TdMusic *m,uint32_t id) {
     g_seh_ebp=bp;
     if(status!=0 && status!=6)xr_telemetry_note("telemetry=td_wma_status decoder=%08x code=%u state=%u remaining=%u blocks=%u",id,status,MEM_READ32(id+0xc8),MEM_READ32(id+0xd8),m->blocks);
     if(status==1){
+        td_music_end_source(m);
         m->failed=true;
         xr_telemetry_note("telemetry=td_wma_error decoder=%08x blocks=%u partial=%u track=%u",id,m->blocks,m->used,m->track);
     }
@@ -343,6 +360,7 @@ void sub_00302AFA(void) {
         if (!want) {g_eax=0;g_esp+=20;return;}
         if(!pcm || !td_music_ptr(_xr_cpu,id,0x160,XR_ACCESS_WRITE)) {
             xr_telemetry_note("telemetry=td_wma_error decoder=%08x dest=%08x right=%x want=%u",id,dest,right,want);
+            td_music_end_source(m);
             m->failed=true;
         }
         unsigned got=m->failed?0:td_wma_read(m->codec,pcm,want);
@@ -354,6 +372,14 @@ void sub_00302AFA(void) {
 #endif
 #endif
     td_original_00302AFA();
+}
+
+uint32_t td_wma_generation(void) {
+#if defined(TD_NATIVE_WMA) && !defined(TD_WMA_CHECK)
+    return atomic_load(&live_source);
+#else
+    return 0;
+#endif
 }
 
 /* The LAN heartbeat supplies the denominator (presented frames).
