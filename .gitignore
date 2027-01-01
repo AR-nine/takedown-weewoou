@@ -36,3 +36,16 @@
 !/src/wma_native.h
 !/tools/check_wma.py
 !/tools/stop_contract.c
+
+!/tools/prepare_wiiu_assets.py
+!/src/td_assets.c
+!/src/td_assets.h
+!/src/td_h264.c
+!/src/td_h264.h
+!/src/td_video_cache.c
+!/src/td_video_cache.h
+wiiu_cache/
+*.264
+*.idx
+*.pcm
+*.rgba

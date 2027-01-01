@@ -4,6 +4,7 @@
 #include <libavcodec/avcodec.h>
 #include "xr_telemetry.h"
 #include "wmv_native.h"
+#include "td_video_cache.h"
 
 /* FFmpeg's public AVCodec is the first member of its decoder descriptor.
  * A normal FFmpeg installation uses avcodec_find_decoder instead. */
@@ -58,7 +59,9 @@ static int open_movie(Movie *m,uint32_t stream,unsigned w,unsigned h,unsigned co
     return 0;
 }
 
-bool td_decode_picture(uint32_t stream,unsigned w,unsigned h,unsigned config,
+void td_wmv_reset(void){ close_movie(&movie); }
+
+bool td_wmv_frame(uint32_t stream,unsigned w,unsigned h,unsigned config,
                        const uint8_t *data,unsigned bytes,uint8_t *dst[3]){
     Movie *m=&movie;
     int rc;

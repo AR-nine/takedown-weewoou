@@ -2,6 +2,36 @@
 
 Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with aee6365). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
+## Optional SD cache
+
+Keep the original extracted disc in place. Use Python 3.10 or newer and
+an FFmpeg CLI with the XMV demuxer, WMV2 decoder and libx264 on the PC.
+From the port directory, prepare a separate folder on your PC.
+
+```powershell
+python tools/prepare_wiiu_assets.py ..\game --output ..\build-takedown\wiiu_cache --only video
+```
+
+Copy the resulting `wiiu_cache` folder to
+`sd:/wiiu/apps/takedown_weewoou/wiiu_cache/`. Use `--ffmpeg PATH` if the
+executable is outside PATH. Keep the files private. Rerun the tool after
+changing the disc or cache format. The script never writes to the XMV.
+
+The video directory holds Annex B Baseline Level 3.1 streams with a
+single reference and no B pictures. Each index maps original WMV2 packet
+lengths and CRCs to access units, including repeated presentations.
+The disc supplies original timing and sound. The port loads `h264.rpl`
+dynamically, checks output geometry, then unpacks NV12 to guest YUV420p.
+Missing files or exports select the WMV2 decoder. A read or decode error
+replays compressed WMV2 packets since the last intra picture before
+continuing in software. H.264 encoding is lossy. SD reads, checksums,
+and copying planes still use CPU time.
+
+The PC pass indexed 109 movies (40,428 coded frames and 1,898 repeat
+slots). Cemu 2.6 run 651 decoded the intros and `_FEMain.xmv` via H264DEC.
+A corrupt test access unit in run 652 switched to WMV2 at packet 15.
+The console decoder still requires on-device verification.
+
 ## Current controller behavior
 
 - `takedown_weewoou.wuhb` uses physical controllers only.

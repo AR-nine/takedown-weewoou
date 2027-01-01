@@ -40,7 +40,7 @@ endif()
 option(TD_WMA_CHECK "Compare WMAv2 against the guest without replacing PCM" OFF)
 set(TD_FFMPEG_DIR "${CMAKE_CURRENT_BINARY_DIR}/ff6" CACHE PATH "PowerPC FFmpeg WMV2 and WMAV2 subset")
 if(TD_HLE AND EXISTS "${TD_FFMPEG_DIR}/libwmv.a")
-    target_sources(port_guest PRIVATE src/wmv_native.c)
+    target_sources(port_guest PRIVATE src/wmv_native.c src/td_h264.c src/td_video_cache.c)
     set_property(SOURCE src/game_hle_hooks.c APPEND PROPERTY COMPILE_DEFINITIONS TD_NATIVE_WMV=1)
     set_source_files_properties(src/wmv_native.c PROPERTIES INCLUDE_DIRECTORIES "${TD_FFMPEG_DIR}" COMPILE_DEFINITIONS TD_SINGLE_CODEC=1)
     if(EXISTS "${TD_FFMPEG_DIR}/config.h")
@@ -92,8 +92,8 @@ string(REPLACE "-specs=${wut_share}/wut.specs" "-specs=${CMAKE_BINARY_DIR}/td.sp
     CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
 
 foreach(app takedown_weewoou takedown_lan)
-    add_executable(${app} src/entry.c src/game_hle_hooks.c $<TARGET_OBJECTS:port_guest>)
-    target_link_options(${app} PRIVATE "-Wl,-u,main")
+    add_executable(${app} src/entry.c src/td_assets.c src/game_hle_hooks.c $<TARGET_OBJECTS:port_guest>)
+    target_link_options(${app} PRIVATE "-Wl,-u,main" -Wl,--wrap=xr_telemetry_vfs)
     target_link_libraries(${app} PRIVATE "-Wl,--start-group" xr_default_entry ${runtime_libs} "-Wl,--end-group")
     wut_create_rpx(${app})
     wut_create_wuhb(${app} NAME "Takedown WeeWooU" SHORTNAME "WeeWooU" AUTHOR "Port contributors")
@@ -133,7 +133,7 @@ add_custom_target(packages DEPENDS takedown_weewoou_wuhb takedown_lan_wuhb)
 include(tools/pilot.cmake)
 target_include_directories(takedown_lan PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(takedown_lan PRIVATE src/td_pilot.c src/td_stop_probe.c)
-target_link_options(takedown_lan PRIVATE -Wl,--wrap=xr_telemetry_vfs -Wl,--wrap=xr_telemetry_heartbeat
+target_link_options(takedown_lan PRIVATE -Wl,--wrap=xr_telemetry_heartbeat
     -Wl,--wrap=sub_002FC090)
 
 # Optional private Cemu fixture. Only the status function from the user's

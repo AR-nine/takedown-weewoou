@@ -1,9 +1,11 @@
 #include "xr_default_main.h"
+#include "td_assets.h"
 
 extern bool wiiu_register_all_recomp_functions(XrIcallTable *);
 
 static bool register_port(const XrXbeImage *image, XrIcallTable *calls) {
     (void)image;
+    td_cache_init();
     return wiiu_register_all_recomp_functions(calls);
 }
 

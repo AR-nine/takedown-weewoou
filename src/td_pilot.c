@@ -13,12 +13,7 @@ static atomic_uint phase, displayed;
 static bool manual;
 static int owner=-1;
 
-void __real_xr_telemetry_vfs(bool,unsigned,const char *,uint32_t);
-void __wrap_xr_telemetry_vfs(bool returned,unsigned ordinal,const char *path,uint32_t status) {
-    __real_xr_telemetry_vfs(returned,ordinal,path,status);
-    if (!returned || status || !path) return;
-    const char *name=strrchr(path,'\\');
-    name=name?name+1:path;
+void td_pilot_open(const char *name) {
     if (!strcasecmp(name,"englis30.xmv") || !strcasecmp(name,"cri_rw30.xmv") ||
         !strcasecmp(name,"Titles30.xmv")) phase=INTRO;
     else if (!strcasecmp(name,"_femain.rws")) phase=MENU;
