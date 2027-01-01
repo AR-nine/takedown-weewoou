@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with ef3adf0). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 5da93f0). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Optional SD cache
 
@@ -208,6 +208,59 @@ APU reported four late SSL refills.
 - `takedown_weewoou.wuhb` uses physical controllers only.
 - `takedown_lan.wuhb` starts an unattended diagnostic drive. Leave the pads neutral when launching. Any button or either stick beyond a radial 10% dead zone on the GamePad or any of four Pro channels cancels automation on the next input scan for the rest of the process. Restart the app to rearm. The LAN receiver shows `td_pilot manual=1` on takeover.
 - The driver watches successful resource opens, pulses Start/A through skippable movies and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
+
+## Collision point expansion and race playback
+
+The expansion at `001B0F00` ran 1,204,328 times in the recorded race
+profile. It now checks the cell descriptor, the packed XYZ triplet
+and the stack scratch area once per span. A point can start on a
+two-byte boundary. Unaligned or cross-page reads use the guest bus.
+The order of the scratch writes, the fourth vector lane and the
+floating-point divisions are unchanged.
+
+Cemu 2.6 run 677 matched the translated code on all eight in-game
+checks. A separate comparison with the previous native routine matched
+256/256 cases, including page crossings. The median time for 32,768
+calls across eight alternating trials fell from 12.21 to 9.38 ms in
+Cemu. The hardware cost of a full frame still needs a console run.
+
+Run 676 passed 10,904/10,904 checks in 14 suites including the PCM,
+H264DEC and 512 MiB MEM2 tests. A separate synthetic Cemu test with
+stub decoders passed 21 checks for alternate video selection, an
+unknown second packet and a resolution mismatch. Both final WUHBs
+omit the comparison probes and Top-10 timers.
+
+### Cemu race measurements
+
+The LAN drive in run 679 used six H264DEC sessions, including the local
+640x352 tutorial, with no WMV2 fallback. The release smoke test in run
+680 opened three cached movies and produced no pilot events. The table
+uses the first and last heartbeats after pilot phase 6. The cost columns
+use frame-weighted samples. The PCM comparison covers the first 384
+packets of the race track and excludes work on the reader thread.
+
+| Cemu 2.6 | Earlier run 665 | Final run 679 |
+| --- | ---: | ---: |
+| Presented race frames | 1,262 | 1,283 |
+| Race FPS | 5.54 | 6.78 |
+| FPS after first race PCM cache hit | 4.98 | 6.26 |
+| Guest CPU, ms/frame | 65.51 | 56.12 |
+| NV2A parser, ms/frame | 19.85 | 11.76 |
+| NV2A total, ms/frame | 102.86 | 77.90 |
+| PCM foreground time, ms/packet | 0.372 | 0.091 |
+| NV2A commands/frame | 145,912 | 119,377 |
+| Impact resumes | 2 | 0 |
+
+These are different runs, with different traffic and music. They cannot
+isolate the speedup from code changes or predict Wii U frame times.
+The final drive reported 213,673,413 accepted NV2A commands with zero
+rejections, render errors, dropped frames or AX underruns. At packet
+384 the PCM queue had 16 ready blocks and zero post-start waits.
+Two late SSL refills were logged across the launch, including one at
+race music startup. All 32 active windows measured 1.000x, but the
+separate `check_ssl.py --tempo` check failed on one source drain in the
+first music window. Keeping the reader ahead does not guarantee that
+the guest will post both SSL banks in time.
 
 ## Native matrix and collision checks
 

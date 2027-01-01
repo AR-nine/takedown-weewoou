@@ -15,35 +15,47 @@ static void fast_001B0F00(void) {
     const uint32_t desc = MEM_READ32(frame+8);
     PUSH32(g_esp,g_esi);
     const uint32_t base = g_esp;
-    TdPage span_t_esp = {0}, points = {0};
-
-    const float x = (float)MEM_READS8(desc+10);
-    const float y = (float)MEM_READS8(desc+11);
-    TD_STREAM_WRITEF(span_t_esp,base+16,x);
-    const float z = (float)MEM_READS8(desc+12);
-    const uint32_t xyz = MEM_READ32(desc+4) + 6*g_edx;
-    TD_STREAM_WRITEF(span_t_esp,base+20,y);
-    TD_STREAM_WRITEF(span_t_esp,base+24,z);
+    /* Only constant offsets within these three spans are used here.
+     * The aligned scratch frame keeps its writes, including scratch W. */
+    TdPage page={base,xr_vector_span(_xr_cpu,base,32,XR_ACCESS_READ|XR_ACCESS_WRITE)};
+    TdPage cell=td_point_span(_xr_cpu,desc+4,9,4);
+#ifdef TD_POINT_RECORD
+#define TD_PT_GET(span,off,n) TD_GET((span).base+(off),TD_TYPE_##n,td_read(_xr_cpu,span,read_va,n))
+#define TD_PT_VECTOR() TD_GET(base+16,RecompXmm,page.ptr?td_ram_corner(page.ptr,1):xr_xmm_load_ctx(_xr_cpu,read_va))
+#else
+#define TD_PT_GET(span,off,n) td_read(_xr_cpu,span,(span).base+(off),n)
+#define TD_PT_VECTOR() (page.ptr?td_ram_corner(page.ptr,1):xr_xmm_load_ctx(_xr_cpu,base+16))
+#endif
+    const float x = (float)(int8_t)TD_PT_GET(cell,6,1);
+    const float y = (float)(int8_t)TD_PT_GET(cell,7,1);
+    TD_FRAME_WRITEF(base+16,x);
+    const float z = (float)(int8_t)TD_PT_GET(cell,8,1);
+    const uint32_t xyz = TD_PT_GET(cell,0,4) + 6*g_edx;
+    TD_FRAME_WRITEF(base+20,y);
+    TD_FRAME_WRITEF(base+24,z);
     float scale = MEM_READF(0x3A2808);
-    RecompXmm origin = TD_STACK_LOAD(base+16);
-    TD_STREAM_WRITEF(span_t_esp,base+8,scale);
+    RecompXmm origin = TD_PT_VECTOR();
+    TD_FRAME_WRITEF(base+8,scale);
 
-    const float a = (float)TD_STREAM_READ16(points,xyz);
-    scale = TD_STREAM_READF(span_t_esp,base+8);
-    const float b = (float)TD_STREAM_READ16(points,xyz+2);
-    const float c = (float)TD_STREAM_READ16(points,xyz+4);
-    TD_STREAM_WRITEF(span_t_esp,base+16,a);
-    TD_STREAM_WRITEF(span_t_esp,base+20,b);
-    TD_STREAM_WRITEF(span_t_esp,base+24,c);
+    TdPage points=td_point_span(_xr_cpu,xyz,6,2);
+    const float a = (float)(uint16_t)TD_PT_GET(points,0,2);
+    scale = TD_FRAME_READF(base+8);
+    const float b = (float)(uint16_t)TD_PT_GET(points,2,2);
+    const float c = (float)(uint16_t)TD_PT_GET(points,4,2);
+    TD_FRAME_WRITEF(base+16,a);
+    TD_FRAME_WRITEF(base+20,b);
+    TD_FRAME_WRITEF(base+24,c);
     float divisor = MEM_READF(0x3B1830);
-    RecompXmm point = TD_STACK_LOAD(base+16);
-    TD_STREAM_WRITEF(span_t_esp,base+12,divisor);
+    RecompXmm point = TD_PT_VECTOR();
+    TD_FRAME_WRITEF(base+12,divisor);
     float extent = MEM_READF(0x3B16CC);
     g_ecx = base+12;
-    divisor = TD_STREAM_READF(span_t_esp,g_ecx);
-    TD_STREAM_WRITEF(span_t_esp,base+8,extent);
+    divisor = TD_FRAME_READF(base+12);
+    TD_FRAME_WRITEF(base+8,extent);
     g_edx = base+8;
-    extent = TD_STREAM_READF(span_t_esp,g_edx);
+    extent = TD_FRAME_READF(base+8);
+#undef TD_PT_GET
+#undef TD_PT_VECTOR
 
 #pragma GCC unroll 4
     for (unsigned k=0; k<4; ++k) {

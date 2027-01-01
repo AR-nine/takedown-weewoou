@@ -499,8 +499,18 @@ static inline int32_t td_pcm_round(double x, uint16_t cw) {
     if (frac>0.5 || (frac==0.5 && (i&1))) i+=delta<0?-1:1;
     return i;
 }
+/* Read-only spans in the collision point expander are referenced from
+ * their first byte. xyz is only halfword-aligned on alternate points.
+ * A null mapping makes td_read use the usual guest bus per access. */
+static inline TdPage td_point_span(CPUContext *cpu,uint32_t base,unsigned size,unsigned alignment) {
+    uint8_t *ptr=NULL;
+    if(base>=4096 && (base&4095u)<=4096u-size)
+        ptr=xr_ram_scalar_ptr(cpu->thread->memory,base,alignment,XR_ACCESS_READ);
+    return (TdPage){base,ptr};
+}
+
 /* RecompXmm and guest RAM have identical little-endian object layouts.
- * The caller has validated the entire eight-corner block on one page. */
+ * The caller has validated the entire vector block on one page. */
 static inline RecompXmm td_ram_corner(const uint8_t *base,unsigned index) {
     RecompXmm v;
     memcpy(&v,__builtin_assume_aligned(base+16*index,4),sizeof v);
