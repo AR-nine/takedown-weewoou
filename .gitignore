@@ -90,3 +90,4 @@ wiiu_cache/
 !/src/native/traffic/td_unit.h
 !/src/native/audio/
 !/src/native/audio/td_sfx.c
+!/src/native/audio/td_impact.h

@@ -1,5 +1,6 @@
 /* Cemu standalone test. Use synthetic bytes on a private test SD card. */
 #include "td_pcm_ahead.h"
+#include "native/audio/td_impact.h"
 #include "td_assets.h"
 #include "xr_apu_port.h"
 #include "xr_mem2_pressure.h"
@@ -139,6 +140,7 @@ int main(void){
     XrMem2Pressure p={0};
     held=xr_mem2_press(&p);
     CHECK(held==512);
+    CHECK(td_camera_contract());
     sfx_contract();
     if(f){exercise(f);fclose(f);remove(path);}
     xr_mem2_release(&p);

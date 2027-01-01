@@ -20,38 +20,23 @@ XrApuMmio *xr_apu_mmio_create(XrMemory *m) {
 extern unsigned td_impact_count(void);
 extern unsigned td_update_count(void);
 
-static bool td_can_resume(unsigned advancing,uint64_t age,bool locked,unsigned a,unsigned b) {
-    return advancing>=3 && age>=4500 && !locked && xr_ssl_ready(a,b);
-}
-
+#include "native/audio/td_impact.h"
+extern TdImpact td_impact;
 bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     if (!td_runtime_clock(a, out)) return false;
 #ifdef TD_SSL_CHECK
     static atomic_flag checked=ATOMIC_FLAG_INIT;
-    if (!atomic_flag_test_and_set(&checked)) {
-        bool pass=td_can_resume(3,4500,false,0,8) && td_can_resume(3,4500,false,1,0) &&
-            !td_can_resume(3,4500,true,0,8) && !td_can_resume(3,4500,false,0,0) &&
-            !td_can_resume(2,4500,false,0,8) && !td_can_resume(3,4499,false,8,0);
-        xr_telemetry_note("telemetry=td_resume_check pass=%u",(unsigned)pass);
-    }
+    if(!atomic_flag_test_and_set(&checked))
+        xr_telemetry_note("telemetry=td_resume_check pass=%u",(unsigned)td_camera_contract());
 #endif
-    static unsigned impacts, updates, advancing;
-    static uint64_t flow, hit, last;
-    static bool armed;
     const unsigned voice=0x46;
+#ifdef TD_LAN_STREAM
     unsigned particles=td_impact_count(), motion=td_update_count();
-    uint64_t now=out->vp_frames;
+#endif
     bool resumed=false;
     OSLockMutex(&a->lock);
-    if (now<last || now-last>4500) {
-        flow=hit=0;
-        armed=false;
-    }
-    last=now;
     uint32_t va;
     if (!voice_addr(a,voice,&va)) {
-        armed=false;
-        flow=0;
         OSUnlockMutex(&a->lock);
         return true;
     }
@@ -61,32 +46,11 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     unsigned n0=a->ssl[voice][0]&255u, n1=a->ssl[voice][1]&255u;
 
     bool streaming=active && stream_format(vg(a,va,NV_PAVS_VOICE_CFG_FMT));
-    if (!streaming) {
-        flow=0;
-        armed=false;
-    } else if (!paused && xr_ssl_ready(n0,n1)) flow=now;
-
-    // A primed menu voice has never been playing. A stopped guest does
-    // not advance the race update. Neither should trigger recovery.
-    if (particles!=impacts && flow && now-flow<=4500 && !armed) {
-        hit=now;
-        armed=true;
-        advancing=0;
+    if(td_camera_take(&td_impact,td_wma_generation(),streaming&&paused,
+                      a->voice_lock[voice],xr_ssl_ready(n0,n1))){
+        vs(a,va,NV_PAVS_VOICE_PAR_STATE,NV_PAVS_VOICE_PAR_STATE_PAUSED,0);
+        resumed=true;
     }
-    if (armed && (now-hit>15000 || (!paused && now-hit>3000))) armed=false;
-    if (armed) {
-        if (paused && motion!=updates) ++advancing;
-        else advancing=0;
-        if (td_can_resume(advancing,now-hit,a->voice_lock[voice],n0,n1)) {
-            // Preserve bank ownership, notifier state, segment and phase.
-            vs(a,va,NV_PAVS_VOICE_PAR_STATE,NV_PAVS_VOICE_PAR_STATE_PAUSED,0);
-            resumed=true;
-            armed=false;
-            flow=0;
-        }
-    }
-    impacts=particles;
-    updates=motion;
 #ifdef TD_LAN_STREAM
     PcmStream *s=&a->streams[voice];
     unsigned locked=a->voice_lock[voice], bank=s->bank, seg=s->seg;

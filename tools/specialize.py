@@ -312,7 +312,7 @@ def video(unit, out):
 
 def radio(unit):
     # Keep the playlist update, jump table, pause commands and XMO calls
-    # intact. Only the per-player hold predicate has a port-specific grace.
+    # intact. Publish the guest pause and exit edges to the music voice.
     sig = "void sub_00154A70(void)\n{\n"
     if unit.count(sig) != 1:
         raise ValueError("Missing unique race radio update")
@@ -320,11 +320,13 @@ def radio(unit):
     expected = "601840902ed7c1514327a5b3df353ef4fc435699c87270c483d966afa50bf560"
     if hashlib.sha256(body.encode()).hexdigest() != expected:
         raise ValueError("Changed race radio update, try -NoHle")
-    load = "MEM_READ8(eax)"
-    if body.count(load) != 1:
-        raise ValueError("Unexpected impact predicate")
-    patched = body.replace(load, "td_radio_hold(ebp, eax, MEM_READ8(eax))")
-    proto = "extern unsigned td_radio_hold(uint32_t, uint32_t, uint32_t);\n"
+    enter = "    MEM_WRITE32(ebp + 0x5F4, 9);"
+    leave = "loc_00154F4E: ;"
+    if body.count(enter) != 3 or body.count(leave) != 1:
+        raise ValueError("Unexpected impact transition")
+    patched = body.replace(enter, enter + "\n    td_radio_edge(ebp,false);", 1)
+    patched = patched.replace(leave, leave + "\n    td_radio_edge(ebp,true);")
+    proto = "extern void td_radio_edge(uint32_t, bool);\n"
     unit = unit.replace(sig + body, proto + sig + patched)
     # A stream can finish during the pause. Re-enter the guest's normal
     # end handling before 001CE9F0 can change its terminal state to playing.

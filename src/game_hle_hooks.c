@@ -773,65 +773,29 @@ static void fast_001B23F0(void);
 static atomic_uint td_impacts, td_updates;
 unsigned td_impact_count(void) { return atomic_load_explicit(&td_impacts,memory_order_relaxed); }
 unsigned td_update_count(void) { return atomic_load_explicit(&td_updates,memory_order_relaxed); }
-/* 00154A70 puts the radio into phase 9 for Impact Time. Resuming just
- * the hardware voice leaves the guest player paused (state 4). Its
- * update then skips the end-of-stream callback and playlist selection.
- * Expire only a sustained single-player impact hold after game updates
- * return. Keep the guest's own transition, track selection and I/O.
- * This function runs on the radio update thread, never the AX thread. */
-typedef struct {
-    uint64_t start;
-    unsigned updates, advancing;
-    bool released;
-} TdHold;
-
-static bool td_hold_expired(TdHold *h,uint64_t now,unsigned updates,
-                            bool paused,bool impact) {
-    if(h->released) return true;
-    if(!h->start) {
-        h->start=now;
-        h->updates=updates;
-        return false;
-    }
-    if(h->updates==updates) return false;
-    h->updates=updates;
-    if(++h->advancing>=3 && paused && impact && now-h->start>=3000)
-        h->released=true;
-    return h->released;
-}
-
-unsigned td_radio_hold(uint32_t radio,uint32_t player,uint32_t held) {
+/* 00154A70 owns the pause. Never synthesize a false camera predicate.
+ * The real radio transition calls 00153230 before clearing phase nine. */
+#include "native/audio/td_impact.h"
+extern unsigned td_wma_generation(void);
+TdImpact td_impact;
+void td_radio_edge(uint32_t radio,bool exit_camera){
     XR_RECOMP_CONTEXT();
-    static TdHold hold;
-    if(!held || player!=0x73bacau || radio!=0x4115e8u ||
-       MEM_READ32(0x73a1c0)!=1 || MEM_READ32(radio+0x5f8)!=5 ||
-       !MEM_READ8(radio+0x538) || MEM_READ32(radio+0x554)>=44) {
-        hold=(TdHold){0};
-        return held;
+    if(radio!=0x4115e8u)return;
+    unsigned track=MEM_READ32(radio+0x554);
+    bool solo=MEM_READ32(0x73a1c0)==1&&MEM_READ32(radio+0x5f8)==5&&
+              MEM_READ8(radio+0x538)&&track<44;
+    unsigned source=solo?td_wma_generation():0;
+    bool held=MEM_READ8(0x73baca)!=0;
+    if(!exit_camera){
+        td_camera_enter(&td_impact,held?source:0,track);
+        return;
     }
-    if(hold.released) return 0;
-    bool paused=MEM_READ32(radio+0x5f4)==9 && (MEM_READ32(radio+0x618)&0x80) &&
-                MEM_READ32(radio+0x544)==4;
-    if(!td_hold_expired(&hold,OSTicksToMilliseconds(OSGetSystemTime()),
-                        td_update_count(),paused,td_impact_count()!=0)) return held;
-    xr_telemetry_note("telemetry=td_radio_resume track=%u advancing=%u",MEM_READ32(radio+0x554),hold.advancing);
-    return 0;
+    unsigned state=MEM_READ32(radio+0x544);
+    bool run=(state==1||state==2)&&!MEM_READ8(radio+0xd0);
+    bool sent=td_camera_exit(&td_impact,source,track,held,run);
+    xr_telemetry_note("telemetry=td_radio_resume track=%u camera_exit=1 held=%u player=%u pending=%u",
+                      track,held,state,sent);
 }
-
-#ifdef TD_CHECK
-static bool td_check_hold(void) {
-    TdHold h={0};
-    if(td_hold_expired(&h,100,10,true,true) ||
-       td_hold_expired(&h,200,11,true,true) ||
-       td_hold_expired(&h,300,12,true,true) ||
-       td_hold_expired(&h,3099,13,true,true) ||
-       td_hold_expired(&h,3100,13,true,true) ||
-       td_hold_expired(&h,3101,14,true,false) ||
-       td_hold_expired(&h,3102,15,false,true))return false;
-    return td_hold_expired(&h,3103,16,true,true) &&
-           td_hold_expired(&h,3104,16,false,false);
-}
-#endif
 
 static inline void td_game_event(unsigned id) {
     if (id==0x00044170u) atomic_fetch_add_explicit(&td_impacts,1,memory_order_relaxed);
@@ -852,7 +816,7 @@ static inline void td_game_event(unsigned id) {
 bool game_hle_hooks(void) {
 #ifdef TD_HLE
 #ifdef TD_CHECK
-    if(!td_check_hold()) return false;
+    if(!td_camera_contract()) return false;
     xr_telemetry_note("telemetry=td_hold_check pass=1");
 #endif
     extern bool td_wma_register(void);
