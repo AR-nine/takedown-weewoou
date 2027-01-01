@@ -499,6 +499,14 @@ static inline int32_t td_pcm_round(double x, uint16_t cw) {
     if (frac>0.5 || (frac==0.5 && (i&1))) i+=delta<0?-1:1;
     return i;
 }
+/* RecompXmm and guest RAM have identical little-endian object layouts.
+ * The caller has validated the entire eight-corner block on one page. */
+static inline RecompXmm td_ram_corner(const uint8_t *base,unsigned index) {
+    RecompXmm v;
+    memcpy(&v,__builtin_assume_aligned(base+16*index,4),sizeof v);
+    return v;
+}
+
 /* Classify a corner against two planes at once. Keep a pair inside
  * one asm block so GCC cannot spill the second lane as a scalar.
  * No PSQ state, reciprocal estimates or multiply-add contraction.

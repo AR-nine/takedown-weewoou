@@ -23,15 +23,39 @@ static void fast_001B23F0(void) {
     for(unsigned pass=2;pass;--pass) {
         const uint32_t vertices=MEM_READ32(frame+12);
         unsigned any=0, all=15;
-        /* No guest can observe temporary XMM outputs between corners.
-         * Keep the first seven tests in registers, including sign of -0. */
-        for(unsigned k=0;k<7;k++) {
-            RecompXmm v=TD_VECTOR_LOAD(points,vertices+16*k);
-            unsigned mask=td_corner_mask(planes,v);
-            any|=mask;
-            all&=mask;
+        const uint8_t *block=xr_vector_span(_xr_cpu,vertices,128,XR_ACCESS_READ);
+        if (block) {
+#ifdef TD_PLANES_RECORD
+#define TD_CORNER(i) TD_GET(vertices+16*(i),RecompXmm,td_ram_corner(block,(i)))
+#else
+#define TD_CORNER(i) td_ram_corner(block,(i))
+#endif
+            unsigned k=0;
+            for(;k<7;++k) {
+                RecompXmm v=TD_CORNER(k);
+                unsigned mask=td_corner_mask(planes,v);
+                any|=mask;
+                all&=mask;
+                /* Once the union is full and clipping is certain, neither
+                 * outcome can change. Corner 7 still publishes the XMMs. */
+                if(any==15 && (clipped || all!=15)) break;
+            }
+#ifdef TD_PLANES_RECORD
+            /* Replay consumes all reads even when their math was skipped. */
+            for(++k;k<7;++k) (void)TD_CORNER(k);
+#endif
+            g_xmm0=TD_CORNER(7);
+#undef TD_CORNER
+        } else {
+            /* Keep all accesses in order for MMIO and page boundaries. */
+            for(unsigned k=0;k<7;k++) {
+                RecompXmm v=TD_VECTOR_LOAD(points,vertices+16*k);
+                unsigned mask=td_corner_mask(planes,v);
+                any|=mask;
+                all&=mask;
+            }
+            g_xmm0=TD_VECTOR_LOAD(points,vertices+112);
         }
-        g_xmm0=TD_VECTOR_LOAD(points,vertices+112);
         for(unsigned k=0;k<4;k++) _xr_cpu->xmm[k+4]=planes[k];
         unsigned last=xr_xmm_plane_mask(_xr_cpu->xmm);
         clipped|=(all&last)!=15;

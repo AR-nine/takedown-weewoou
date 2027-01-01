@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with aa99737). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with ef3adf0). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Optional SD cache
 
@@ -36,8 +36,8 @@ On a Wii U the previous build reported `Open rc=01050000` before frame 0.
 The port now queries workspace size, allocates 256-byte aligned work and
 Annex B buffers, calls `InitParam`, registers the output callback and enables
 per-frame output **before** `Open` and `Begin`. Each input is flushed with its
-padding. Check for `td_h264_begin ... output_before_open=1`, advancing cached
-frames and no `td_h264_fallback` in the console log.
+padding. Check for `td_h264_begin ... output_before_open=1`, a subsequent
+`td_video_cache` for that clip and no `td_h264_fallback` in the console log.
 
 Build the separate `td_h264_contract` target and run its RPX in Cemu.
 `sd:/td-h264-order.txt` reports the traced export order and the number of
@@ -128,6 +128,42 @@ Run `python tools/test_preparation.py` to exercise the dictionary reader,
 aligned deduplication, channel conversion and invalid-bank rejection
 using synthetic data.
 
+### H264DEC and race validation with core ef3adf0
+
+Cemu 2.6 run 664 passed 10,581/10,581 checks across 13 suites.
+The adapter reserved 512 MiB of MEM2 and exercised forced RGBA8.
+The following game runs used normal memory limits. Both packages have
+`top10=off` and no kernel replay. Release run 666 opened three cached
+intros with manual input. LAN run 665 decoded the three intros and
+two starts of the menu video through H264DEC. Each start produced a
+`td_video_cache` first frame. There were no H264DEC or video cache
+errors. The different test copy of `TrD_ENG.xmv` still used WMV2.
+
+The comparison covers 1,262 presented frames between the first and last
+race heartbeats after pilot phase 6. Phase times are frame-weighted.
+
+| Cemu metric | Previous run 655 | Run 665 |
+| --- | ---: | ---: |
+| Race duration (s) | 238.697 | 227.987 |
+| Race FPS | 5.29 | 5.54 |
+| Guest CPU (ms/frame) | 75.53 | 65.51 |
+| Vertex submission (ms/frame) | 36.10 | 34.87 |
+| NV2A total (ms/frame) | 100.45 | 102.86 |
+| NV2A commands/frame | 130,685 | 145,912 |
+| Impact resumes | 1 | 2 |
+
+Traffic and draw load differed. The changes cannot be isolated from
+these two runs. A separate Cemu timing check used 4,096 batches of
+64 extended single-UV vertices per trial. Median pack time over seven
+warm trials fell from 14.687 to 12.601 ms with unit W and from 15.421
+to 14.987 ms with mixed W. These measurements apply only to Cemu.
+
+Run 665 accepted 231,054,482 NV2A commands across the session. No
+rejects, presentation stalls, render errors, drops or AX underruns were
+reported. The separate `check_ssl.py --tempo` check **failed** on four
+source PCM drains. Active playback held 1.000x over 40 windows. The
+APU reported four late SSL refills.
+
 ## Current controller behavior
 
 - `takedown_weewoou.wuhb` uses physical controllers only.
@@ -135,6 +171,15 @@ using synthetic data.
 - The driver watches successful resource opens, pulses Start/A through skippable movies and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
 
 ## Native matrix and collision checks
+
+The visibility test at `001B23F0` checks the full 128-byte corner block
+once per pass when it fits in one readable RAM page. It can skip some of
+the first seven plane tests after the union covers every plane and
+partial clipping is certain. The eighth corner still publishes guest
+registers. MMIO, cross-page and unaligned inputs keep ordered loads.
+Run 663 matched the translated function on 8/8 calls, including the
+guest access trace and final CPU state. The check build records skipped
+RAM reads for replay. The shipping builds omit that instrumentation.
 
 The private profile of the race after frame 300 (run 573, with WMAv2)
 identified the reflection pass at `0003FA20`. Its matrix helper
