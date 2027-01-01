@@ -354,6 +354,7 @@ def indexed(unit):
     }
 """
     proto = "extern uint32_t td_indexed(CPUContext *,uint32_t,uint32_t);\n"
+    proto += "extern bool td_indexed_ready(CPUContext *);\n"
     proto += "extern void td_indexed_check(CPUContext *,uint32_t,uint32_t);\n"
     # Weakly typed jump labels in generated C also target this epilogue.
     trailer = "    MEM_WRITE32(ebx, 0x417FC);\n    MEM_WRITE32(ebx + 4, 0);"
@@ -362,6 +363,11 @@ def indexed(unit):
     patched = body.replace(start, start + code).replace(
         trailer, "    if (!(td_draw_end & 1u)) {\n" + trailer + "\n    }")
     patched = patched.replace(end, end + "    if (!td_draw_end) td_indexed_check(_xr_cpu,ebp,ebx);\n")
+    # Direct atomic callbacks enter without the 001D7D10 wrapper, which
+    # already tried this route. Preserve the entire prologue on decline.
+    entry = "loc_00350000: ;\n"
+    patched = patched.replace(entry, entry +
+        "    if (MEM_READ32(esp)!=0x001d7d29u && td_indexed_ready(_xr_cpu)) return;\n")
     return unit.replace(sig + body, proto + sig + patched)
 
 

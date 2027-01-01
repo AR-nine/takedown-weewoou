@@ -6,11 +6,20 @@
 #include "recomp_types.h"
 #include "xr_indexed_draw.h"
 
-/* Return sites of the world-sector and reflection visibility passes.
- * These use the material flush and U16 list/strip ABI of 001D7D10. */
+/* The two RenderWare callbacks call the device directly after a
+ * 001D7040 material flush. The engine passes use the 001D7D10 wrapper. */
+static bool atomic_callback(unsigned caller) {
+    return caller==0x001e66ffu || caller==0x001f55e9u;
+}
+
 bool td_renderer_entry(unsigned caller,unsigned pass) {
-    if(caller!=0x001d7d29u)return false;
+    if(caller!=0x001d7d29u)return atomic_callback(caller);
     switch(pass) {
+    /* 00031AB0, both car strip passes, and indexed atomics. */
+    case 0x00031d19: case 0x00031e00:
+    case 0x0003b02e: case 0x001ebe1f:
+        return true;
+    /* World sectors and reflection visibility. */
     case 0x001ad0e7: case 0x001ad1e2: case 0x001ad324:
     case 0x001ad43d: case 0x001ad5bb: case 0x001ad68e:
     case 0x0003aab1:
@@ -51,7 +60,7 @@ void sub_001D7D10(void) {
  * and must remain in the original encoding. */
 bool td_renderer_submit(uint8_t *dst,const uint8_t *indices,unsigned count,
                         unsigned prim,unsigned bytes,unsigned caller,unsigned flags) {
-    if(caller!=0x001d7d29u || (flags&0x804)!=0x800)return false;
+    if((caller!=0x001d7d29u && !atomic_callback(caller)) || (flags&0x804)!=0x800)return false;
     if(count<3||count>XR_INDEX_LIMIT||bytes<12+2*count||bytes%4)return false;
     unsigned meta=xr_mesh_meta(bytes/4-1,prim,count);
     xr_ram_scalar_write(dst,4,XR_NATIVE_MESH_TAG);
