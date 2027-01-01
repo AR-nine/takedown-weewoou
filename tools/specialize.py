@@ -339,14 +339,18 @@ def indexed(unit):
     start, end = "loc_0035006B: ;\n", "loc_0035029A: ;\n"
     code = """    uint32_t td_draw_end = td_indexed(_xr_cpu, ebp, eax);
     if (td_draw_end) {
-        ebx = td_draw_end;
+        ebx = td_draw_end & ~1u;
         goto loc_0035029A;
     }
 """
     proto = "extern uint32_t td_indexed(CPUContext *,uint32_t,uint32_t);\n"
     proto += "extern void td_indexed_check(CPUContext *,uint32_t,uint32_t);\n"
     # Weakly typed jump labels in generated C also target this epilogue.
-    patched = body.replace(start, start + code)
+    trailer = "    MEM_WRITE32(ebx, 0x417FC);\n    MEM_WRITE32(ebx + 4, 0);"
+    if body.count(trailer) != 1:
+        raise ValueError("Missing indexed draw trailer")
+    patched = body.replace(start, start + code).replace(
+        trailer, "    if (!(td_draw_end & 1u)) {\n" + trailer + "\n    }")
     patched = patched.replace(end, end + "    if (!td_draw_end) td_indexed_check(_xr_cpu,ebp,ebx);\n")
     return unit.replace(sig + body, proto + sig + patched)
 
@@ -390,6 +394,13 @@ def main(src, out):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
                               specialize(body, True, tag == "reference", traffic=chunk in (2, 3, 15, 17)) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")
+        if chunk == 19:
+            sig = "void sub_001D7D10(void)\n{\n"
+            original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+            if unit.count(sig) != 1 or hashlib.sha256(original.encode()).hexdigest() != (
+                    "34289bff9da2ccfdf0c1cdb4cd5e2de5958a967b98975a63bd3556fd6c6e5e90"):
+                raise ValueError("Changed geometry ABI, try -NoHle")
+            unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
         if chunk in (2, 17):
             unit = display(unit, chunk)
         if chunk == 86:

@@ -100,7 +100,7 @@ foreach(app takedown_weewoou takedown_lan)
 endforeach()
 if(TD_HLE)
     foreach(app takedown_weewoou takedown_lan)
-        target_sources(${app} PRIVATE src/td_ssl_state.c src/td_indexed.c)
+        target_sources(${app} PRIVATE src/td_ssl_state.c src/td_indexed.c src/native/graphics/gx2_renderer.c)
         target_include_directories(${app} PRIVATE "${XBOXRECOMP_DIR}/src/apu" "${XBOXRECOMP_DIR}/src/kernel" "${XBOXRECOMP_WIIU_CORE_DIR}/src")
     endforeach()
     target_compile_definitions(takedown_lan PRIVATE TD_LAN_STREAM=1)
@@ -166,6 +166,7 @@ target_link_options(td_tutorial_contract PRIVATE -Wl,--wrap=xr_recomp_current -W
 wut_create_rpx(td_tutorial_contract)
 
 # Indexed command producer and CPU1 wire reader, with synthetic RAM only.
-add_executable(td_indexed_contract EXCLUDE_FROM_ALL tools/indexed_contract.c src/td_indexed.c)
+add_executable(td_indexed_contract EXCLUDE_FROM_ALL tools/indexed_contract.c src/td_indexed.c src/native/graphics/gx2_renderer.c)
+target_compile_definitions(td_indexed_contract PRIVATE TD_SYNTHETIC=1)
 target_link_libraries(td_indexed_contract PRIVATE xboxrecomp_wiiu_core)
 wut_create_rpx(td_indexed_contract)

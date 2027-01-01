@@ -19,6 +19,7 @@ static unsigned get(uint32_t a){return xr_ram_scalar_read(mem.ram+a,4);}
 static void check(bool ok){checks++;if(!ok)failed++;}
 
 static void setup(unsigned cursor,unsigned count){
+    put(FRAME+4,0);put(DEVICE+8,0);
     put(FRAME-8,DEVICE);put(FRAME+8,6);put(FRAME+12,count);put(FRAME+16,SOURCE);
     put(DEVICE,cursor);put(DEVICE+4,cursor+0x4000);put(0x35fb48,DEVICE);
 }
@@ -46,7 +47,23 @@ static bool verify(unsigned start,unsigned n){
     if(source!=SOURCE){
         if(source-SOURCE<64||get(FRAME-4)!=511||memcmp(cpu.mm,mem.ram+source-64,64))return false;
     }else for(unsigned i=0;i<64;i++)if(((const uint8_t *)cpu.mm)[i]!=0x27)return false;
-    return true;
+    uint8_t mm[64], stack[40];
+    memcpy(mm,cpu.mm,64);memcpy(stack,mem.ram+FRAME-20,40);
+    setup(start,n);put(FRAME+4,0x001d7d29);put(DEVICE+8,0x800);
+    memset(cpu.mm,0x27,64);
+    unsigned direct=td_indexed(&cpu,FRAME,start);
+    if(direct!=(end|1u)||get(start)!=XR_NATIVE_MESH_TAG||
+       get(start-4)!=0xa5a5a5a5||get(end+8)!=0xa5a5a5a5)return false;
+    put(FRAME+4,0);
+    if(memcmp(mm,cpu.mm,64)||memcmp(stack,mem.ram+FRAME-20,40))return false;
+    unsigned limit=(end-start)/4+1;
+    if(xr_native_view(mem.ram+start+4,limit-1,&draw)||
+       !xr_native_view(mem.ram+start+4,limit,&draw)||
+       draw.indices!=n||draw.words!=limit||draw.runs!=1||draw.primitive!=6||
+       memcmp(draw.pairs[0],mem.ram+SOURCE,n*2))return false;
+    if((n&1)&&draw.odd!=get(SOURCE+off)%65536u)return false;
+    setup(start,n);put(FRAME+4,0x001d7d29);put(DEVICE+8,0x804);
+    return td_indexed(&cpu,FRAME,start)==end&&get(start)==0x417fc;
 }
 
 int main(void){

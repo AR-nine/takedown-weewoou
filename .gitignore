@@ -70,3 +70,5 @@ wiiu_cache/
 !/src/native/td_dot.h
 !/src/native/td_lerp.h
 !/src/native/td_particles.h
+!/src/native/graphics/
+!/src/native/graphics/gx2_renderer.c

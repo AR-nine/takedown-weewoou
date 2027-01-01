@@ -1,7 +1,7 @@
-/* Native DrawIndexedVertices producer. The representation is deliberately
- * valid Kelvin as well: the CPU1 reader can take a whole draw directly,
- * or an older runtime can consume it method by method. Byte offsets of
- * later commands, GET fences and the saved MMX tail all stay unchanged. */
+/* Retain the engine ABI and DMA reservation size for both the native
+ * mesh record and the Kelvin fallback used by recorded command lists. */
+extern _Bool td_renderer_submit(unsigned char *,const unsigned char *,unsigned,
+                                unsigned,unsigned,unsigned,unsigned);
 #include "recomp_types.h"
 #include "xr_telemetry.h"
 #include <stdatomic.h>
@@ -86,15 +86,22 @@ uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
     bool compare=atomic_load(&samples[wide])<8 && !atomic_flag_test_and_set(&taken);
     if(compare)out=probe.packet;
 #endif
-    put32(out,0x417fc); put32(out+4,prim);
-    out+=8;
-    if(prefix_bytes)pairs(&out,&src,prefix);
-    if(wide)pairs(&out,&src,middle);
-    const uint8_t *mm_end=src;
-    pairs(&out,&src,tail);
-    if(n&1) {
-        put32(out,0x41808);
-        put32(out+4,(unsigned)src[0]|((unsigned)src[1]<<8));
+    bool direct=false;
+#ifdef TD_RACE_CHECK
+    if(!compare)
+#endif
+        direct=td_renderer_submit(out,src,n,prim,bytes+8,get32(sp+24),get32(dev+8));
+    const uint8_t *mm_end=src+4*(prefix+middle);
+    if(!direct) {
+        put32(out,0x417fc); put32(out+4,prim);
+        out+=8;
+        if(prefix_bytes)pairs(&out,&src,prefix);
+        if(wide)pairs(&out,&src,middle);
+        pairs(&out,&src,tail);
+        if(n&1) {
+            put32(out,0x41808);
+            put32(out+4,(unsigned)src[0]|((unsigned)src[1]<<8));
+        }
     }
 #ifdef TD_RACE_CHECK
     if(compare) {
@@ -113,7 +120,8 @@ uint32_t td_indexed(CPUContext *cpu,uint32_t frame,uint32_t cursor) {
         put32(sp+16,511);
         put32(sp+36,t.source);
     }
-    return cursor+bytes;
+    /* Low bit tells the shared epilogue not to overwrite the trailer. */
+    return (cursor+bytes)|(unsigned)direct;
 }
 
 void td_indexed_check(CPUContext *cpu,uint32_t frame,uint32_t end) {
