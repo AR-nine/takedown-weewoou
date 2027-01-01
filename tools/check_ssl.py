@@ -34,6 +34,75 @@ def instrument(source):
     return source
 
 
+def inject_drain(source, threshold):
+    # Private test image only. Model retirement of A before the guest
+    # observes its completion. B must drain normally through the mixer.
+    decl = 'static void refill_locked(XrApuMmio *a,unsigned h);'
+    store = 'xr_guest_store(a->m,p->notify[bank],2,0x0101);'
+    if source.count(decl) != 1 or source.count(store) != 1:
+        raise ValueError("Unexpected SSL completion path")
+    source = source.replace(decl, decl + '\nstatic bool vp_write(XrApuMmio *,uint32_t,uint32_t);')
+    return source.replace(store, store + """
+            static bool injected;
+            if (!injected && p->h==0x46 && bank==0 && r->generation &&
+                a->clock.ssl_packets>=THRESHOLDu && (a->ssl[p->h][1]&255)) {
+                uint32_t saved=a->reg[NV_PAPU_FECV/4];
+                a->reg[NV_PAPU_FECV/4]=p->h;
+                injected=vp_write(a,NV1BA0_PIO_SET_VOICE_SSL_A,0) &&
+                    xr_guest_store(a->m,p->notify[0]+1,1,0x80);
+                a->reg[NV_PAPU_FECV/4]=saved;
+                xr_telemetry_note("telemetry=td_test_drain voice=0046 generation=%u packet=%u injected=%u",
+                                  r->generation,a->clock.ssl_packets,(unsigned)injected);
+            }""".replace("THRESHOLD",str(threshold)))
+
+
+def verify_drain(lines):
+    """Require real progress on the injected source, before any restart."""
+    generation = None
+    repaired = resumed = racing = False
+    first, latest = {}, {}
+    for line in lines:
+        if line.startswith("telemetry=td_pilot phase=6 "):
+            racing = True
+        if not line.startswith("telemetry="):
+            continue
+        fields = dict(re.findall(r"(\w+)=(\S+)", line))
+        event = fields.get("telemetry")
+        if event == "td_test_drain":
+            if not racing or generation or fields.get("injected") != "1" or fields.get("voice") != "0046":
+                raise ValueError("Expected one injected music drain during the LAN drive")
+            generation = fields["generation"]
+            if not int(generation):
+                raise ValueError("No live source during injection")
+        if not generation:
+            continue
+        if event in ("td_wma_open", "td_wma_eof") or (
+                event in ("apu_voice_idle", "apu_voice_on") and fields.get("handle") == "0046"):
+            break
+        if fields.get("voice") == "0046" and fields.get("generation") == generation:
+            if event == "ssl_refill_irq" and not resumed:
+                expected = dict(bank="0", outstanding="2", status_a="8001", status_b="0101",
+                                repaired="1", empty_head="1")
+                repaired |= all(fields.get(k) == v for k, v in expected.items())
+            if event == "ssl_refill_resumed" and repaired and int(fields["frames"]) > 0:
+                resumed = True
+        if not resumed:
+            continue
+        if event == "td_wma_cost":
+            latest["wma"] = int(fields["packets"])
+        elif event == "apu_clock":
+            latest["ssl"] = int(fields["ssl_packets"])
+        elif event == "td_ssl" and fields.get("voice") == "0046":
+            latest["pcm"] = int(fields["active"])
+            latest["banks"] = int(fields["banks"])
+        if len(latest) == 4 and not first:
+            first = latest.copy()
+    if not first or not all(latest[k] > v for k, v in first.items()):
+        raise ValueError(f"No confirmed recovery on generation {generation}, "
+                         f"repaired={repaired}, resumed={resumed}, {first} -> {latest}")
+    print("Same-source drain recovered", generation, first, "->", latest)
+
+
 def verify(lines, *, active_only=False):
     samples = []
     race = track = False
@@ -86,11 +155,19 @@ if __name__ == "__main__":
     parser.add_argument("--emit", type=Path, help="generate a private instrumented mixer outside the port")
     parser.add_argument("--active-only", action="store_true",
                         help="diagnostic only: exclude explicit voice shutdowns")
+    parser.add_argument("--drain", action="store_true",
+                        help="inject or verify the empty A / completed B race on a private LAN run")
     args = parser.parse_args()
     if args.emit:
         if args.emit.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
             parser.error("Use a private build directory")
+        source = instrument(args.path.read_text(encoding="utf8"))
+        if args.drain:
+            source = inject_drain(source, 230)
         with args.emit.open("x", encoding="utf8") as output:
-            output.write(instrument(args.path.read_text(encoding="utf8")))
+            output.write(source)
     else:
-        verify(args.path.read_text(errors="replace").splitlines(), active_only=args.active_only)
+        lines = args.path.read_text(errors="replace").splitlines()
+        if args.drain:
+            verify_drain(lines)
+        verify(lines, active_only=args.active_only)

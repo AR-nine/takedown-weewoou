@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 5804300). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with e7c20b3). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Current controller behavior
 
@@ -661,6 +661,54 @@ No prolonged stop or idle retry occurred in this gameplay run. The
 retry path was exercised by the contract. Recheck on Wii U hardware
 to establish the original timing and identify any remaining stalled
 handle.
+
+### EA Trax blocked behind an empty bank
+
+On Wii U at presentation 2,583, track 17 stopped advancing before EOF.
+WMA packets stayed at 900 and SSL packets at 892. Voice 0046 was active,
+unpaused and unlocked with both segment counts zero. The trace reached
+IRQ attempt 256 with A at `8001`, B at `0101` and `outstanding=2`.
+
+The guest scans banks in order (`002F98F8`). The check at `002F8FFC`
+reads byte 15 and requires a value of 1. A busy first bank ends the
+scan before the completed second bank can be retired. The mask 2 covers
+only B, so reasserting IRQ without restoring A cannot unblock this case.
+The trace does not identify which earlier guest write left A busy.
+
+Use core `e7c20b3` or later for the persistent empty-bank notification.
+In the LAN log look for `ssl_refill_irq` with `empty_head=1 repaired=1`
+for A (mask 2 for B), followed by `ssl_refill_resumed` with the same
+generation. Compare later `td_wma_cost` and `apu_clock` packet counts.
+An AX underrun count of zero alone cannot verify that music is playing.
+
+For a private Cemu test, generate a copy of the mixer with
+`python tools/check_ssl.py <core>/src/xr_apu_mmio.c --emit <private>/xr_apu_mmio.c --drain`.
+Compile only the diagnostic `td_ssl_state.c` with that private include
+directory before the external core source directory. The probe retires
+A once through SET_SSL_A and sets its status back to busy while B
+still has data. Run the LAN pilot into the race and check
+`python tools/check_ssl.py <log> --drain --active-only`. The test checks
+the status pair and mask, the first accepted audio after the retry,
+and progress of WMA, SSL, voice-specific bank completions and nonzero
+PCM before a decoder change or voice restart. Shipping builds use the
+unmodified external include path.
+
+The pre-fix Cemu probe (600) reproduced the two words and ownership
+mask. The WMA count stopped at 321 and SSL at 233 despite 16 retries.
+With the fix, probe 603 resumed on the first retry (169 VP periods,
+about 113 ms). On the same decoder generation WMA advanced from 311
+to 606 and SSL from 233 to 520. The number of 32-frame periods with
+nonzero mixer contributions from voice 0046 rose from 115,831 to
+281,652. All 102 eligible 30-second windows passed. The run recorded
+30 late refills and zero AX underruns. The signal check measures the
+mixer before clipping. Hardware playback still needs a console retest.
+
+Cemu 2.6 passed 10,344 checks in 12 suites. The packaged manual build
+booted with no pilot. The compact LAN package presented 4,866 frames
+including a 674-frame driving test, with 129,837,371 accepted NV2A
+commands, zero rejections, render errors, dropped frames or AX underruns,
+and 17 late refills. Both packages kept the function profiler disabled.
+Neither package contains the injected drain or per-voice mixer probe.
 
 ### Music refill after the last queued bank
 
