@@ -28,11 +28,13 @@ one A segment and seven B segments and checks the actual B samples.
 The port tags a live 44.1 kHz music producer on voice `0046`. The 48 kHz
 DJ intros share the handle and retain their own pitch. Two full banks of
 eight 2,048-frame packets hold about 743 ms of music. Actual bank lengths
-vary. At startup, resume or recovery the first bank gives its partner
+vary. At track startup the first bank gives its partner
 up to 250 ms to arrive. The mixer then accepts a single ready bank
 at native pitch. This lets a producer that depends on the first completion
 queue its next packet. A track change gets a fresh deadline. AX retries
-keep the original one. EOF releases queued data immediately.
+keep the original one. After a drain or impact pause, the same producer
+resumes from either bank on the next mix without repeating the 250 ms wait.
+EOF releases queued data immediately.
 
 For uneven handoffs such as 16+1,
 the mixer can stage up to 64 KiB before returning a bank to the guest.

@@ -80,8 +80,6 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
         if (td_can_resume(advancing,now-hit,a->voice_lock[voice],n0,n1)) {
             // Preserve bank ownership, notifier state, segment and phase.
             vs(a,va,NV_PAVS_VOICE_PAR_STATE,NV_PAVS_VOICE_PAR_STATE_PAUSED,0);
-            a->streams[voice].primed=false;
-            a->pcm_rate[voice].prefill_owner=0;
             resumed=true;
             armed=false;
             flow=0;
