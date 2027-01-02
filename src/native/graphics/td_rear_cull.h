@@ -3,6 +3,7 @@
 #include "../frame_pipeline.h"
 #include <stdatomic.h>
 #include <math.h>
+#include "culling_ps.c"
 
 static struct {
     _Atomic(CPUContext *) owner;
@@ -108,8 +109,8 @@ bool td_rear_include(CPUContext *cpu,unsigned va,unsigned corners) {
         float x,z;
         if(!td_coordinate(p,&x) || !td_coordinate(p+8,&z))return false;
         x-=rear_walk.x;z-=rear_walk.z;
-        const float depth=x*rear_walk.dx+z*rear_walk.dz;
-        const float side=x*rear_walk.dz-z*rear_walk.dx;
+        float depth,side;
+        td_cone(x,z,rear_walk.dx,rear_walk.dz,&depth,&side);
         const float width=1.7320508f*depth;
         if(corners==1)
             return depth>0.f && x*x+z*z<=10000.f && side>=-width && side<=width;

@@ -217,6 +217,8 @@ int main(void){
     float position[3]={0};
     hal_xr_rear_position(position);
     check(position[0]==0.f && position[1]==2.f && position[2]==0.f);
+    extern int td_cone_oracle(unsigned);
+    for(unsigned k=0;k<8;k++)check(td_cone_oracle(k));
     enum { BOX=0x5b000 };
     for(unsigned i=0;i<8;i++){
         put(BOX+16*i,(i&1)?0x3f800000:0xbf800000);
