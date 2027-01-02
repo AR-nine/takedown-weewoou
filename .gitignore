@@ -95,3 +95,4 @@ wiiu_cache/
 !/tools/check_frame.py
 !/src/native/graphics/td_sector.h
 !/src/native/graphics/td_automesh.h
+!/src/native/graphics/td_rear_cull.h

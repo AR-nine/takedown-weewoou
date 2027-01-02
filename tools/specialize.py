@@ -170,6 +170,12 @@ def point_writer(body):
 
 
 def specialize(body, audit=False, reference=False, traffic=False):
+    if reference and "loc_001AD569:" in body:
+        # The front cull must still match unless the independent rear
+        # predicate admitted the record on the original tape.
+        edge = "loc_001AD569: ;"
+        body = body.replace(edge, edge +
+            "\n    if (!eax) eax=TD_GET(edi,uint8_t,td_rear_include(_xr_cpu,edi,8));")
     race = "loc_0017F7E0:" in body or "loc_001AFF70:" in body
     traffic = traffic or race
     if not reference and traffic:
@@ -485,6 +491,32 @@ def indexed(unit):
     return unit.replace(sig + body, proto + sig + patched)
 
 
+def rear_visibility(unit, chunk):
+    # Port guest objects are compiled once for both RPX targets. Query
+    # the actual link target, not a preprocessor setting on port_guest.
+    proto = ("extern bool hal_xr_rear_enabled(void) __attribute__((weak));\n"
+             "extern bool td_rear_include(CPUContext *,unsigned,unsigned);\n")
+    for key, va, digest, marker, extra in (
+        (2, "000314F0", "5bc1a624f99e9c2cc90f6772142e719d46213c49613ae48ec288d15d3fe01b66",
+         "loc_00031538: ;", "if (!eax && td_rear_include(_xr_cpu,esp+0x10,1)) eax=1;"),
+        (15, "001A4710", "6a5cac302eea7e118d23f832fef5682c3c7667b229b989b9bcefa4b51f94aff6",
+         "loc_001A49F9: ;", "if (!eax && td_rear_include(_xr_cpu,esp+0x40,1)) eax=1;"),
+        (15, "001AD7A0", "5d683f7d4c02edc67ccb62fa6ba56c1eabb90729b3042d99ac004078d712b36f",
+         "    ebx = ebx & 3;", "if (!ebx && td_rear_include(_xr_cpu,MEM_READ32(ebp+0x7c+4*edi),4)) ebx=1;"),
+    ):
+        if key != chunk:
+            continue
+        sig = f"void sub_{va}(void)\n{{\n"
+        original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+        if (unit.count(sig) != 1 or original.count(marker) != 1 or
+                hashlib.sha256(original.encode()).hexdigest() != digest):
+            raise ValueError(f"Changed rear culling ABI {va}, try -NoHle")
+        patched = original.replace(marker, marker + "\n    " + extra)
+        unit = unit.replace(sig + original, proto + sig + patched)
+        proto = ""
+    return unit
+
+
 def main(src, out):
     if out.resolve().is_relative_to(Path(__file__).resolve().parents[1]) or out.resolve() == src.resolve():
         raise ValueError("Use a private build directory outside the repository and input tree")
@@ -531,16 +563,21 @@ def main(src, out):
                 checks.append("static void " + tag + "_" + va + "(TdTape *tape){\n" +
                               specialize(body, True, tag == "reference", traffic=chunk in (2, 3, 15, 17)) + "}\n")
             hooks.append(f"TD_KERNEL({va})\n")
+        if chunk in (2, 15):
+            unit = rear_visibility(unit, chunk)
         if chunk == 15:
             sig = "void sub_001AE340(void)\n{\n"
             scene = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
             if hashlib.sha256(scene.encode()).hexdigest() != (
                     "d910c0b7295a41cf09a4a355c3bc072d67ca4dacc6eee77dcdabd4b3943b2087"):
                 raise ValueError("Changed player camera ABI, try -NoHle")
-            marker = "loc_001AE39C: ;"
-            pose = marker + "\n    if (!ebx) td_rear_pose(_xr_cpu);"
-            proto = "extern void td_rear_pose(CPUContext *);\n"
-            unit = unit.replace(sig + scene, proto + sig + scene.replace(marker, pose))
+            start, end = "loc_001AE45F: ;", "loc_001AE49F: ;"
+            pose = start + ("\n    if (!ebx && hal_xr_rear_enabled && hal_xr_rear_enabled())"
+                            " td_rear_pose(_xr_cpu);")
+            proto = ("extern void td_rear_pose(CPUContext *);\n"
+                     "extern void td_rear_end(CPUContext *);\n")
+            patched = scene.replace(start, pose).replace(end, end + "\n    td_rear_end(_xr_cpu);")
+            unit = unit.replace(sig + scene, proto + sig + patched)
         if chunk == 19:
             sig = "void sub_001D7D50(void)\n{\n"
             original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"

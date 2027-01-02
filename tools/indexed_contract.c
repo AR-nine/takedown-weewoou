@@ -203,9 +203,34 @@ int main(void){
     extern void td_rear_pose(CPUContext *);
     extern uint32_t hal_xr_rear_heading(void);
     put(0x64b38c,DEVICE);put(DEVICE+0x204,FRAME);
+    extern bool td_rear_include(CPUContext *,unsigned,unsigned);
+    extern void td_rear_end(CPUContext *);
+    extern void hal_xr_rear_position(float *);
     put(FRAME+32,0);put(FRAME+40,0x3f800000);
+    put(FRAME+48,0);put(FRAME+52,0x40000000);put(FRAME+56,0);
+    put(0x4d53bc,1);put(0x4a4b90,0);
+    td_rear_pose(&cpu);check(!hal_xr_rear_heading());
+    put(0x4a4b90,1);
     td_rear_pose(&cpu);
     check(hal_xr_rear_heading()==0x8001&&hal_xr_rear_heading()==0);
+    float position[3]={0};
+    hal_xr_rear_position(position);
+    check(position[0]==0.f && position[1]==2.f && position[2]==0.f);
+    enum { BOX=0x5b000 };
+    for(unsigned i=0;i<8;i++){
+        put(BOX+16*i,(i&1)?0x3f800000:0xbf800000);
+        put(BOX+16*i+8,(i&2)?0xc1200000:0xc1a00000);
+    }
+    check(td_rear_include(&cpu,BOX,8)&&td_rear_include(&cpu,BOX-16,4));
+    check(td_rear_include(&cpu,BOX,1));
+    put(BOX+8,0x41200000);check(!td_rear_include(&cpu,BOX,1));
+    put(BOX+8,0xc2ca0000);check(!td_rear_include(&cpu,BOX,1));
+    put(BOX+8,0xbf800000);put(BOX,0x41a00000);
+    check(!td_rear_include(&cpu,BOX,1));
+    put(BOX,0);put(BOX+8,0xc2c80000);check(td_rear_include(&cpu,BOX,1));
+    put(BOX+8,0x7fc00000);check(!td_rear_include(&cpu,BOX,1));
+    put(BOX+8,0xc1200000);
+    td_rear_end(&cpu);check(!td_rear_include(&cpu,BOX,1));
     put(FRAME+32,0x7fc00000);
     td_rear_pose(&cpu);check(!hal_xr_rear_heading());
     put(0x64b38c,0);td_rear_pose(&cpu);check(!hal_xr_rear_heading());

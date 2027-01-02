@@ -15,6 +15,7 @@ extern void td_renderer_mesh(void);
 #endif
 
 #ifdef TD_MAIN_SECTOR
+extern bool td_rear_include(CPUContext *,unsigned,unsigned);
 TD_VIS_BODY(001AD510) {
     enum { heads=0x12d, streams=0x7c, test_ret=0x1ad569, state_ret=0x1ad59f, draw_ret=0x1ad5bb };
 #else
@@ -50,6 +51,15 @@ TD_VIS_BODY(001AD5E0) {
                 PUSH32(g_esp,0x4d67f0);
                 PUSH32(g_esp,test_ret);
                 TD_VIS_TEST();
+#ifdef TD_MAIN_SECTOR
+                if (!g_eax) {
+#ifdef TD_SECTOR_RECORD
+                    g_eax=TD_GET(g_edi,uint8_t,td_rear_include(_xr_cpu,g_edi,8));
+#else
+                    g_eax=td_rear_include(_xr_cpu,g_edi,8);
+#endif
+                }
+#endif
                 g_esp += 8;
             }
 
