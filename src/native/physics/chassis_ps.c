@@ -38,7 +38,9 @@ void sub_00011610(void){
     xmm1=XMM_MEM(edx);
     MEM_WRITEF(ecx,xmm0.f[0]);
     xmm0=XMM_SHUFFLE(xmm0,xmm0,0);
-    xmm1=td_dot_product_lanes(xmm1,xmm0);
+    /* One force scale drives both lane pairs. Keep the complete
+     * broadcast in xmm0 because the caller can inspect it. */
+    xmm1=td_ps_op(TD_PS_MUL,xmm1,xmm0);
     XMM_STORE(eax,xmm1);
     esp+=8;
 }
