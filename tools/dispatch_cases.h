@@ -116,6 +116,20 @@ static void setup_dispatch(unsigned va,unsigned k) {
         mem.ram[0x6810c+item]=k==7?255:k;
         return;
     }
+    if(va==0x1A4150){
+        thread.frame.eax=0x68113;
+        mem.ram[0x9e4cc]=k!=0;put(SP+4,k&1);put(SP+8,k);
+        mem.ram[0x498d80+(k>>2)]=0x55;
+        return;
+    }
+    if(va==0x1A6610){
+        thread.frame.edx=0x68000;thread.ecx=k==0?5:k==1?0:2;
+        put(0x68040,0x68100);put(0x68100,0x68200);put(0x68204,0);
+        put(0x60ec2c,0x68300);put(0x60ec30,k*4);put(0x68310,5);
+        mem.ram[0x68114]=1;mem.ram[0x649b99]=k>2;
+        mem.ram[0x498d80+k]=0x10;put(SP+4,1);put(SP+8,k&1);
+        return;
+    }
     if(va==0x116e0||va==0x1295b0){
         thread.frame.eax=0x68000;
         thread.ecx=va==0x116e0?0x68000:0x68100;
@@ -279,6 +293,8 @@ static void dispatch_cases(unsigned va){
 }
 
 static void dispatch_suite(void) {
+    dispatch_cases(0x1A6610);
+    dispatch_cases(0x1A4150);
     dispatch_cases(0x1A6860);
     dispatch_cases(0x109040);
     dispatch_cases(0x108F90);

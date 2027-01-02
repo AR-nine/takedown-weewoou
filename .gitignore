@@ -115,3 +115,4 @@ wiiu_cache/
 !/src/native/traffic/ai_traffic.c
 !/src/native/physics/suspension_ps.c
 !/src/native/traffic/traffic_ps.c
+!/src/native/traffic/rival_ai.c
