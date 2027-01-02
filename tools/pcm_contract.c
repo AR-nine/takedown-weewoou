@@ -183,10 +183,12 @@ static void exercise(FILE *f) {
     a=td_pcm_start(f,table,PACKETS);
     CHECK(a!=NULL);
     if(a){
-        for(unsigned i=0;i<400 && td_pcm_stats(a).ready<16;i++)
+        unsigned slots=td_pcm_stats(a).slots;
+        CHECK(slots==16||slots==24);
+        for(unsigned i=0;i<400 && td_pcm_stats(a).ready<slots;i++)
             OSSleepTicks(OSMillisecondsToTicks(5));
-        CHECK(td_pcm_stats(a).ready==16);
-        CHECK(td_pcm_peek(a,0)!=NULL && td_pcm_stats(a).ready==16);
+        CHECK(td_pcm_stats(a).ready==slots&&td_pcm_stats(a).core==0);
+        CHECK(td_pcm_peek(a,0)!=NULL && td_pcm_stats(a).ready==slots);
         CHECK(td_pcm_stop(a)); /* producer blocked on a full ring */
     }
     rewind(f);

@@ -18,7 +18,7 @@ static inline unsigned td_asf_interior(uint32_t offset,uint32_t remaining,
 
 typedef struct { uint32_t source,frames,output; } PcmRecord;
 typedef struct TdPcmAhead TdPcmAhead;
-typedef struct { unsigned blocks,waits,ready; } TdPcmStats;
+typedef struct { unsigned blocks,waits,ready,slots,core; } TdPcmStats;
 
 /* The reader borrows both the file and its immutable packet table until
  * joined. NULL leaves the file at offset zero for synchronous playback. */

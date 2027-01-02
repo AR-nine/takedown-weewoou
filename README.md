@@ -57,8 +57,13 @@ cases. Traffic callback fixtures use ABI stubs.
 | Traffic | `001A9170`, `0002C0D0` | Avoidance and vector normalization |
 
 The game retains the full vehicle solver, mesh deformation and route
-selection outside these routines. The native static ADPCM decoder
-feeds the existing CPU0 mixer and AX worker. PCM voices bypass ADPCM.
+selection outside these routines. The native SFX mixer in
+`src/native/audio/td_sfx.c` reads static signed PCM16 and Xbox IMA
+directly into the CPU0 worker's pending stereo AX mix. It supports
+fractional pitch, panning, loops and split guest pages. The game still
+owns voice control. Synchronous seeks and unsupported formats use the
+core path. LAN `td_stream` counters `sfx_pcm_runs` and `sfx_ima_runs`
+count handled runs, including any silent runs.
 
 The radio publishes an impact entry and an exit from phase nine in
 `00154A70`. An exit requires the player hold to be clear and the radio
@@ -200,23 +205,27 @@ delivered another 12,288 stereo frames without signalling a decode error.
 
 ### PCM read-ahead
 
-A background reader per cached track fills sixteen 256 KiB slots in
-MEM2. The first read covers just one packet to bound startup latency.
+A background reader per cached track runs on CPU0 one priority below
+the AX worker. It fills 24 slots of 256 KiB in MEM2, with a 16-slot
+fallback on constrained heaps. The first read covers one packet to
+bound startup latency.
 The reader verifies each PCM checksum before publication. The guest
 checks the matching compressed packet. With an empty output FIFO, the
 reader pins the published slot until the last guest read, avoiding a
 second full PCM copy. Feeding ahead preserves the unread tail. The
 consumer can wait at startup or on an empty queue.
 In `td_pcm_queue`, `ready` counts queued blocks and `waits` counts
-empty observations after the initial packet. The existing `pcm_read`
+empty observations after the initial packet. `slots` gives the actual
+capacity and `core` identifies the producer CPU. The existing `pcm_read`
 time includes foreground work and waits, excluding background reads.
 
 The allocator keeps a 16 MiB margin and falls back to synchronous
 PCM if the 4 MiB allocation or thread start fails. A short read or CRC
 failure uses the existing WMAv2 recovery. No audio cache rebuild is
-required. The standalone `td_pcm_contract` test passed 652 checks with
-512 MiB held in Cemu, including pinned reads, wraparound, split FIFO
-writes, ASF boundaries, corruption and shutdown with a full queue.
+required. The standalone `td_pcm_contract` test reserves 512 MiB
+and covers SFX sample equivalence, pinned reads, wraparound, split
+FIFO writes, ASF boundaries, corruption, CPU affinity and shutdown
+with a full queue.
 
 For the 256 KiB XMedia ring handled by `001CE290`, the native adapter
 copies complete interior fragments in one span. It checks the guest
@@ -677,8 +686,9 @@ keep the original one. After a drain or impact pause, the same producer
 resumes from either bank on the next mix without repeating the 250 ms wait.
 EOF releases queued data immediately.
 
-For uneven handoffs such as 16+1,
-the mixer can stage up to 64 KiB before returning a bank to the guest.
+For handoffs including 16+1, 16+8 and 8+8 the mixer can stage up to
+128 KiB in a private reserve before returning a bank to the guest.
+Only verified stereo segments with a queued successor qualify.
 If input still runs out, only the music voice fades to silence for the gap.
 
 In the LAN build, read `telemetry=td_tempo` over roughly five-second windows.

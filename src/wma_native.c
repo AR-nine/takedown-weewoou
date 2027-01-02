@@ -176,8 +176,8 @@ static bool read_pcm(TDWma *w,const uint8_t *data,uint32_t hash){
         } else if(!td_pcm_take(w->ahead,w->packets,w->pcm+4*at,4*head,w->pcm))return false;
         if(!(w->packets%128)||!data) {
             TdPcmStats q=td_pcm_stats(w->ahead);
-            xr_telemetry_note("telemetry=td_pcm_queue track=%u packet=%u blocks=%u ready=%u waits=%u",
-                              w->index->track,w->packets,q.blocks,q.ready,q.waits);
+            xr_telemetry_note("telemetry=td_pcm_queue track=%u packet=%u blocks=%u ready=%u waits=%u slots=%u core=%u",
+                              w->index->track,w->packets,q.blocks,q.ready,q.waits,q.slots,q.core);
         }
     } else {
         uint8_t *dst=head<n?w->scratch:w->pcm+4*at;
