@@ -27,3 +27,18 @@ void sub_00121C00(void){
     POP32(esp,edi);eax=ebx;POP32(esp,esi);
     esp=frame;POP32(esp,frame);esp+=4;
 }
+
+/* Scale a force vector to a separate destination in 106D00 and 1084E0.
+ * Capture the source before touching scratch or an overlapping result. */
+void sub_00011610(void){
+    XR_RECOMP_CONTEXT();
+    PUSH32(esp,g_ebp);
+    g_ebp=g_seh_ebp=esp;
+    ecx=(esp&~15u)-4;
+    xmm1=XMM_MEM(edx);
+    MEM_WRITEF(ecx,xmm0.f[0]);
+    xmm0=XMM_SHUFFLE(xmm0,xmm0,0);
+    xmm1=td_dot_product_lanes(xmm1,xmm0);
+    XMM_STORE(eax,xmm1);
+    esp+=8;
+}
