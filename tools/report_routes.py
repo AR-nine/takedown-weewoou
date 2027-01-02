@@ -8,6 +8,8 @@ import re
 def report(path, show_sites=False, require_pair=False):
     sites = {}
     routes = []
+    packets = {}
+    split = {}
     arena = []
     times, frames = Counter(), Counter()
     pads, attached, reports = set(), set(), set()
@@ -40,6 +42,8 @@ def report(path, show_sites=False, require_pair=False):
             weight = 0
             progress = None
             routes.clear()
+            packets.clear()
+            split.clear()
             arena.clear()
             times.clear()
             frames.clear()
@@ -67,6 +71,9 @@ def report(path, show_sites=False, require_pair=False):
             if len(arena) == 2:
                 arena.pop()
             arena.append(sample)
+        elif event in ("gx2_runs", "gx2_spans"):
+            table = packets if event == "gx2_runs" else split
+            table[int(d["flips"])] = {k: int(v) for k, v in d.items() if v.isdecimal()}
         elif event == "pb_routes":
             sample = {k: int(v) for k, v in d.items() if v.isdecimal()}
             if routes and sample["flips"] <= routes[-1]["flips"]:
@@ -94,6 +101,15 @@ def report(path, show_sites=False, require_pair=False):
         for key in b:
             if key != "flips" and key in a:
                 print(key, b[key] - a[key])
+        # Use matching endpoints only. A split draw starting on one job
+        # and finishing on the next is accounted for at submission.
+        for name, table in (("complete", packets), ("split", split)):
+            x, y = table.get(a["flips"]), table.get(b["flips"])
+            if x and y:
+                delta = {k: y[k] - v for k, v in x.items() if k != "flips" and k in y}
+                if any(v < 0 for v in delta.values()):
+                    raise ValueError("Non-monotonic " + name + " route counters")
+                print(name, "route deltas", delta)
     if len(arena) == 2:
         draws, binds = (end - start for start, end in zip(*arena))
         if draws > 0:
