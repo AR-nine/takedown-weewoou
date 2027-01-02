@@ -18,6 +18,18 @@ static void setup_dispatch(unsigned va,unsigned k) {
             if(i<4)put(0x68100+4*i,0x40000000+(i+k)*10013u);
         }
     }
+    if(va==0x17a530){
+        thread.esi=0x68000;put(0x4d5370,0);
+        put(0x68034,0x40000000);put(0x68038,0x3f400000);
+        put(0x6803c,0x41200000);put(0x68048,0x3f000000);
+        put(0x6804c,0x3f800000);put(SP+4,k<4?0x3e000000+k*0x800000:0xbe000000+(k-4)*0x800000);
+    }
+    if(va==0x192d20){
+        thread.frame.eax=0x68000;cpu.xmm[0].f[0]=(float)k-.5f;
+        put(0x68018,0x68100);put(0x6810c,k+30);put(0x6800c,0x68200);
+        mem.ram[0x68011]=k==7?3:255;mem.ram[0x68013]=k==0?0:4;
+        for(unsigned i=0;i<4;i++)put(0x68200+4*i,0x3f800000+i*0x800000);
+    }
     if(va==0x1a20f0){
         enum { T=0x68000, VIEW=0x69000, META=0x6a000, VT=0x6c000, REC=0x6f000 };
         thread.ebx=T;
@@ -158,6 +170,8 @@ static void dispatch_cases(unsigned va){
 }
 
 static void dispatch_suite(void) {
+    dispatch_cases(0x0017A530);
+    dispatch_cases(0x00192D20);
     dispatch_cases(0x000116E0);
     dispatch_cases(0x001295B0);
     dispatch_cases(0x1e0650); dispatch_cases(0x1e1450);

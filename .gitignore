@@ -104,3 +104,4 @@ wiiu_cache/
 !/src/native/physics/world_step.h
 !/src/native/traffic/traffic_step.h
 !/src/native/physics/part_pose.h
+!/src/native/physics/boost_score.h
