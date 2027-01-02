@@ -108,6 +108,9 @@ bool td_rear_include(CPUContext *cpu,unsigned va,unsigned corners) {
     for(unsigned i=0;i<corners;i++,p+=16) {
         float x,z;
         if(!td_coordinate(p,&x) || !td_coordinate(p+8,&z))return false;
+        /* No separating plane remains. Keep validating guest coordinates
+         * but avoid extra paired projection and mask work. */
+        if(mask==63)continue;
         x-=rear_walk.x;z-=rear_walk.z;
         float depth,side;
         td_cone(x,z,rear_walk.dx,rear_walk.dz,&depth,&side);

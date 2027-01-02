@@ -220,6 +220,15 @@ int main(void){
     extern int td_cone_oracle(unsigned);
     for(unsigned k=0;k<8;k++)check(td_cone_oracle(k));
     enum { BOX=0x5b000 };
+    for(unsigned k=0;k<8;k++){
+        for(unsigned j=0;j<8;j++){
+            put(BOX+16*j,0);
+            put(BOX+16*j+8,k==j?0xc1200000:0x41200000);
+        }
+        check(td_rear_include(&cpu,BOX,8));
+    }
+    put(BOX+8,0xc1200000);put(BOX+120,0x7fc00000);
+    check(!td_rear_include(&cpu,BOX,8));
     for(unsigned i=0;i<8;i++){
         put(BOX+16*i,(i&1)?0x3f800000:0xbf800000);
         put(BOX+16*i+8,(i&2)?0xc1200000:0xc1a00000);
