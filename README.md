@@ -1,6 +1,18 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with e98fb15). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 21e46dd). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## Latte projection in Cemu 2.6
+
+The runtime projects eligible scene, screen and particle vertices on Latte. The TV and rear camera reuse the same particle coordinates. To verify the paths, use the complete local runtime log from an autopilot run with collisions and a radio restart. UDP logs can omit samples.
+
+```sh
+python tools/check_geometry.py xr-default-main.log --mode final --dual --resume --frustum --wave2 --sky --stop-progress --latte
+```
+
+Run 9323 passed 21,998 checks across 16 suites including the 512 MiB MEM2 reserve and forced RGBA8 cases. The race run presented 5,225 frames overall and accepted 272,256,800 NV2A methods with zero rejections. All 32 sampled race frames reported zero CPU matrix draws. The log shows all four GPU paths, vertex and pixel uniform reuse, 1280×720 TV output and an 854×480 rear pass with sky. These checks do not establish visual parity.
+
+The race averaged 9.17 FPS from the first phase 6 heartbeat to the final heartbeat, compared with 9.59 FPS in run 9311. The mean GX2 time rose from 14.9 to 27.8 ms. The two runs differed in duration and collision timing. A speedup on Wii U remains unverified.
 
 ## Native scene and contact routines
 

@@ -19,12 +19,15 @@ def f32(value):
     return struct.unpack(">f", bytes.fromhex(value))[0]
 
 
-def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=False, stop_progress=False):
+def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=False, stop_progress=False, latte=False):
     # Use a single, ordered local log. Missing UDP messages make a network
     # capture unsuitable for asserting that every counter was reported.
     groups = {"drive": [], "impact": [], "after": []}
     seen = set()
     samples = set()
+    raster_samples = 0
+    gpu_peaks = {name: 0 for name in ("matrix_gpu", "screen_gpu", "sprites_gpu", "rear_gpu")}
+    uniforms = None
     last = {}
     previous = None
     start = None
@@ -58,6 +61,22 @@ def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=
                         seen.add("tempo")
                 elif int(fields["hits"]) > 0 and int(fields["bytes"]) > 0:
                     seen.add(event)
+            if latte and start is not None and event in ("gx2_stream32", "gx2_uniforms"):
+                fields = dict(re.findall(r"(\w+)=(\d+)", data))
+                if event == "gx2_uniforms":
+                    now = tuple(int(fields[k]) for k in ("vs_hits", "ps_hits"))
+                    if uniforms is None:
+                        uniforms = now
+                    elif all(end > begin for end, begin in zip(now, uniforms)):
+                        seen.add("uniform_reuse")
+                else:
+                    require(fields.get("raster") == "1" and fields.get("errors") == "0",
+                            f"raster shader unavailable or failed at line {number}")
+                    require(int(fields["cpu_matrix_vertices"]) == 0 and int(fields["cpu_matrix_draws"]) == 0,
+                            f"matrix fallback at line {number}")
+                    for name in gpu_peaks:
+                        gpu_peaks[name] = max(gpu_peaks[name], int(fields[name]))
+                    raster_samples += 1
             if event not in ("td_pilot", "td_camera", "td_projection", "gx2_hd", "nv2a_worker",
                              "gx2_rear", "gx2_aperture", "td_radio_resume", "gx2_batch",
                              "gx2_quad_variant", "gx2_aux", "gx2_rear_hold",
@@ -158,6 +177,11 @@ def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=
 
     require(boots == 1, "use one complete local boot log")
     expected = {"camera", "projection", "hd0", "hd1", "track", "worker", "points"}
+    if latte:
+        expected.add("uniform_reuse")
+        require(raster_samples >= 5, "too few sampled matrix frames")
+        require(all(gpu_peaks.values()), f"missing raster coverage {gpu_peaks}")
+        print(f"Latte samples={raster_samples} vertex peaks={gpu_peaks}")
     if mode != "baseline":
         expected |= {"mesh", "deformation"}
     if mode == "final":
@@ -209,8 +233,10 @@ if __name__ == "__main__":
     cli.add_argument("--sky", action="store_true", help="require an in-frustum rear dome with a live atmosphere map")
     cli.add_argument("--stop-progress", action="store_true",
                      help="require 1,000 race frames and progress after any stalled inactive stop")
+    cli.add_argument("--latte", action="store_true",
+                     help="require object, screen, point and rear VS draws and uniform reuse in the race")
     args = cli.parse_args()
     try:
-        check(args.log, args.mode, args.dual, args.resume, args.frustum, args.wave2, args.sky, args.stop_progress)
+        check(args.log, args.mode, args.dual, args.resume, args.frustum, args.wave2, args.sky, args.stop_progress, args.latte)
     except (ValueError, KeyError, OSError, ZeroDivisionError, struct.error) as exc:
         sys.exit(f"Invalid run: {exc}")
