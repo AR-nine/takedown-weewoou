@@ -32,6 +32,19 @@ static void td_probe_direct(CPUContext *_xr_cpu,unsigned va) {
     case 0x111cd0: esp+=4;break;
     case 0x10d1c0: esp+=8;break;
     case 0x12fa40: esp+=44;break;
+    case 0x112e70: case 0x1135e0: case 0x113890: case 0x113960:
+        MEM_WRITE8(esi+44,MEM_READ8(0x62c80));esp+=8;break;
+    case 0x1121f0: case 0x11570: case 0x10e690: esp+=4;break;
+    case 0x112170: esp+=8;break;
+    case 0x17dd20: esp+=12;break;
+    case 0x17310: eax=0;break;
+    case 0x10fb20: case 0x10fb50:eax=1;break;
+    case 0x10c550:eax=0;break;
+    case 0x188d70: case 0x19b1e0: case 0x18e890: case 0x1803c0:
+    case 0x1839e0: case 0x164fb0:esp+=4;break;
+    case 0x17bb0:
+        for(unsigned j=0;j<4;j++)MEM_WRITE32(edi+4*j,j==0?0x68000:0);
+        break;
     default: break;
     }
 }

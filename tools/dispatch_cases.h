@@ -1,12 +1,37 @@
 /* Include inside the existing native synthetic-RAM fixture. */
 extern bool td_dispatch_case(unsigned,bool);
-enum { DIRTY=0x75935c, DISPATCH_SPAN=0x110000 };
+enum { DIRTY=0x75935c, DISPATCH_SPAN=0x150000 };
 static void setup_dispatch(unsigned va,unsigned k) {
     memset(mem.ram+BASE,0,DISPATCH_SPAN);
     thread.frame.esp=SP;
     put(SP,0xdeadbeef);
     put(0x62000,0);
     put(DIRTY,DIRTY); put(DIRTY+4,DIRTY);
+    if(va==0x111cd0){
+        enum { HIT=0x68000, LEFT=0x68100, RIGHT=0x68200, A_CAR=0x70000, B_CAR=0x74000 };
+        static const unsigned char types[8][2]={{8,1},{3,1},{6,3},{0,1},{1,5},{5,4},{1,1},{2,0}};
+        thread.frame.eax=HIT;put(SP+4,HIT+0x800);
+        put(HIT+36,LEFT);put(HIT+40,RIGHT);
+        put(LEFT,types[k][0]);put(RIGHT,types[k][1]);
+        put(LEFT+12,A_CAR);put(RIGHT+12,B_CAR);
+        put(LEFT+4,0x68400);put(RIGHT+4,0x68500);
+        put(0x68430,0x3f800000);put(0x68530,0x3ee11111);
+        put(A_CAR+0x210,k>=6);put(B_CAR+0x210,k>=6);
+        put(A_CAR+0xcc4,0x7a000);put(B_CAR+0xcc4,0x7b000);
+        put(A_CAR+0x13f4,0x7c000);put(B_CAR+0x13f4,0x80000);
+        put(0x62c80,k>=6);
+    }
+    if(va==0x1aa720){
+        enum { W=0x68000, CAR=0x70000, VTABLE=0x69000 };
+        put(SP+4,W);put(W+28,0x3d088889);
+        put(0x4d537c,k==4?~0u:0); put(0x73a19c,0);
+        put(W+0x144330,k==1?1:(k==2?256:0));
+        put(W+0x12b790,k!=0);put(W+0x12b79c,k%3+1);put(W+0x12359c,k%2);
+        put(CAR,VTABLE);put(VTABLE+4,0xcafe1111);
+        for(unsigned i=0;i<3;i++){
+            put(W+0x12b7a8+i*4,CAR);put(W+0x3c98c+i*48,CAR);
+        }
+    }
     if(va==0x110af0 || va==0x114e60){
         enum { WORLD=0x68000, SLOT=0x69000, PLAYER=0x6a000, NEAR=0x6c000 };
         thread.esi=WORLD;
@@ -100,5 +125,6 @@ static void dispatch_suite(void) {
     dispatch_cases(0x1e14d0); dispatch_cases(0x1e1530);
     dispatch_cases(0x1e15e0); dispatch_cases(0x1e1630);
     dispatch_cases(0x1e1690);
+    dispatch_cases(0x111cd0); dispatch_cases(0x1aa720);
     dispatch_cases(0x110af0); dispatch_cases(0x114e60);
 }
