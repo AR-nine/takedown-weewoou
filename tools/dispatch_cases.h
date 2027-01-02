@@ -7,6 +7,11 @@ static void setup_dispatch(unsigned va,unsigned k) {
     put(SP,0xdeadbeef);
     put(0x62000,0);
     put(DIRTY,DIRTY); put(DIRTY+4,DIRTY);
+    if(va==0x11510||va==0x114e0){
+        static const unsigned ids[]={0,1,1,0x80000000u,0xffffffffu,0x7fffffffu,23,0};
+        put(SP+4,ids[k]);put(SP+8,ids[(k+1)&7]);
+        return;
+    }
     switch(va){
     case 0x13C10:
     case 0x38BC0:
@@ -477,5 +482,6 @@ static void dispatch_suite(void) {
     dispatch_cases(0x1e1690);
     dispatch_cases(0x1a20f0);
     dispatch_cases(0x111cd0); dispatch_cases(0x1aa720);
+    dispatch_cases(0x11510);dispatch_cases(0x114e0);
     dispatch_cases(0x110af0); dispatch_cases(0x114e60);
 }

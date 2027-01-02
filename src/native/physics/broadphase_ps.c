@@ -43,3 +43,20 @@ void sub_00108F90(void){
     xmm0=XMM_SCALAR(y.f[2]);
     esp=frame+8;
 }
+
+/* The sweep emits a canonical signed pair. Preserve the MMX high
+ * dword, clobbered ECX and the scratch slot seen by the caller. */
+static inline void td_endpoint(CPUContext *_xr_cpu,bool upper){
+    PUSH32(esp,ecx);
+    unsigned left=MEM_READ32(esp+8),right=MEM_READ32(esp+12);
+    bool take_right=upper ? (int32_t)right>(int32_t)left : (int32_t)left>(int32_t)right;
+    unsigned id=take_right?right:left;
+    mm1=MMX_FROM32(take_right?right:0);
+    mm0=MMX_FROM32(id);
+    mm0.ud[1]=upper && (int32_t)right<0 ? 0 : right;
+    MEM_WRITE32(esp,id);
+    eax=ecx=id;
+    esp+=8;
+}
+TD_NATIVE_ENTRY(00011510){td_endpoint(_xr_cpu,true);}
+TD_NATIVE_ENTRY(000114E0){td_endpoint(_xr_cpu,false);}

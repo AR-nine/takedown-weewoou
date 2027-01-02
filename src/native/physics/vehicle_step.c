@@ -94,13 +94,13 @@ static inline void td_step_pair(CPUContext *_xr_cpu,uint32_t manager){
     if((int32_t)MEM_READ32(manager+0xe9c90)>=256)return;
     esi=MEM_READ32(esp+44);
     PUSH32(esp,esi); PUSH32(esp,ebx);
-    TD_STEP_CALL(00011510,0x110c97);
+    PUSH32(esp,0x110c97);TD_NATIVE_CALL(00011510);
     ecx=manager+0x70+eax*48;
     eax=MEM_READ32(manager+0xe9c90);
     edx=eax*48;
     PUSH32(esp,esi); PUSH32(esp,ebx);
     MEM_WRITE32(manager+0xe6cb8+edx,ecx);
-    TD_STEP_CALL(000114E0,0x110cbb);
+    PUSH32(esp,0x110cbb);TD_NATIVE_CALL(000114E0);
     ecx=manager+0x70+eax*48;
     eax=MEM_READ32(manager+0xe9c90);
     edx=eax*48;
