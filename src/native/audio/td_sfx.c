@@ -2,6 +2,7 @@
  * its controlled catch-up when a guest changes a voice. No allocation, guest
  * stores, locks or AX calls belong in this callback. */
 #include "xr_apu_port.h"
+#include <string.h>
 
 /* Use exact, separately truncated shifts from the MCPX predictor. The
  * largest unsigned magnitude fits 16 bits. There is one row per step index. */
@@ -58,6 +59,108 @@ bool xr_port_decode_adpcm(const uint8_t *block,size_t bytes,unsigned ch,
                 predictor=expand(predictor,b>>4,&index);
                 out[k+=ch]=(int16_t)predictor;
             }
+        }
+    }
+    return true;
+}
+
+/* CPU0's audio worker writes directly into the pending AX stereo periods.
+ * A synchronous guest lock/seek still uses the core fallback. Never queue
+ * guest pointers beyond this call; the owner can remap a page at unlock. */
+static inline int read_s16(const uint8_t *p){
+    return (int16_t)((unsigned)p[0]|((unsigned)p[1]<<8));
+}
+
+/* Each run is bounded by one page (PCM) or one decoded IMA block. Keep the
+ * original Q21 nearest-sample rule and signed Q15 truncation. */
+static inline void mix_span(int32_t *dst,const uint8_t *src,const int16_t *ima,
+                            unsigned n,unsigned ch,uint32_t phase,uint32_t step,
+                            int gl,int gr){
+    if(ch==1&&gl==gr){
+        for(unsigned i=0;i<n;i++,phase+=step){
+            unsigned k=phase>>21;
+            int x=ima ? ima[k] : read_s16(src+2*k);
+            int v=x*gl/32768;
+            dst[2*i]+=v;
+            dst[2*i+1]+=v;
+        }
+        return;
+    }
+    for(unsigned i=0;i<n;i++,phase+=step){
+        unsigned k=(phase>>21)<<(ch-1);
+        int l=ima ? ima[k] : read_s16(src+2*k);
+        int r=ch==1 ? l : (ima ? ima[k+1] : read_s16(src+2*k+2));
+        dst[2*i]+=l*gl/32768;
+        dst[2*i+1]+=r*gr/32768;
+    }
+}
+
+bool xr_port_mix_sfx(const XrSfxRun *r,XrSfxPeriod *ring,unsigned capacity,
+                     uint64_t first,unsigned count){
+    if(!r||!ring||!r->map||!capacity||(capacity&(capacity-1))||count>capacity||
+       (r->channels!=1&&r->channels!=2)||r->position>=r->end||r->end>0x1000000u||
+       (r->loop&&r->loop_start>=r->end)||r->base>=XR_RAM_BYTES||
+       r->phase_q21>=1u<<21||!r->step_q21||r->step_q21>(UINT32_MAX-0x1fffffu)/32||
+       r->left_q15>32768||r->right_q15>32768)return false;
+    unsigned ch=r->channels;
+    bool ima=r->format==XR_APU_XBOX_ADPCM;
+    if(!ima&&(r->format!=XR_APU_PCM16||(r->base&(2*ch-1))))return false;
+    unsigned pos=r->position,phase=r->phase_q21,step=r->step_q21;
+    int gl=(int)r->left_q15,gr=(int)r->right_q15;
+    unsigned loaded=UINT32_MAX,mapped=UINT32_MAX;
+    const uint8_t *page=NULL;
+    int16_t decoded[128];
+    for(unsigned i=0;i<count;i++){
+        uint64_t tag=first+i;
+        XrSfxPeriod *period=&ring[(unsigned)tag&(capacity-1)];
+        for(unsigned j=0;j<32;){
+            if(pos>=r->end){
+                if(!r->loop)return true;
+                pos=pos==r->end?r->loop_start:
+                    r->loop_start+(pos-r->end)%(r->end-r->loop_start);
+            }
+            unsigned block=pos>>6;
+            uint32_t address=r->base+(ima ? block*36*ch : pos<<ch);
+            uint32_t base=address&~4095u,offset=address&4095;
+            if(base!=mapped){
+                if(base>=XR_RAM_BYTES||!(page=r->map(r->context,base)))return true;
+                mapped=base;
+            }
+            /* One or two S16 channels give a 2- or 4-byte frame. */
+            unsigned span=(4096-offset)>>ch;
+            if(ima){
+                if(loaded!=block){
+                    const uint8_t *src=page+offset;
+                    unsigned bytes=36*ch,remain=4096-offset;
+                    uint8_t split[72];
+                    if(bytes>remain){
+                        if(base>=XR_RAM_BYTES-4096)return true;
+                        const uint8_t *next=r->map(r->context,base+4096);
+                        if(!next)return true;
+                        memcpy(split,src,remain);
+                        memcpy(split+remain,next,bytes-remain);
+                        src=split;
+                    }
+                    if(!xr_port_decode_adpcm(src,bytes,ch,decoded,128))return true;
+                    loaded=block;
+                }
+                span=64-(pos&63);
+            }
+            if(span>r->end-pos)span=r->end-pos;
+            unsigned n=32-j;
+            if(((phase+(n-1)*step)>>21)>=span)
+                n=1+(((span-1)<<21)+0x1fffffu-phase)/step;
+            if(period->period!=tag){
+                memset(period->pcm,0,sizeof period->pcm);
+                period->period=tag;
+            }
+            int32_t *dst=period->pcm+2*j;
+            if(ima)mix_span(dst,NULL,decoded+(pos&63)*ch,n,ch,phase,step,gl,gr);
+            else mix_span(dst,page+offset,NULL,n,ch,phase,step,gl,gr);
+            phase+=n*step;
+            pos+=phase>>21;
+            phase&=0x1fffffu;
+            j+=n;
         }
     }
     return true;

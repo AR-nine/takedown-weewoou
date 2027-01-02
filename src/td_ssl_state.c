@@ -1,5 +1,6 @@
 /* Compile the external mixer in this target without changing its ABI.
  * Only the port can correlate a paused music voice with game updates. */
+#define XR_PORT_NATIVE_SFX 1
 #define xr_apu_clock td_runtime_clock
 #define xr_apu_mmio_create td_runtime_create
 #include "xr_apu_mmio.c"
@@ -53,6 +54,7 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     }
 #ifdef TD_LAN_STREAM
     PcmStream *s=&a->streams[voice];
+    uint32_t pcm_runs=a->sfx_pcm_runs,ima_runs=a->sfx_ima_runs;
     unsigned locked=a->voice_lock[voice], bank=s->bank, seg=s->seg;
     unsigned cursor=(unsigned)(s->cursor>>16), held=s->held;
     /* Window actual accepted source movement against monotonic time.
@@ -92,8 +94,8 @@ bool xr_apu_clock(XrApuMmio *a, XrApuClock *out) {
     extern void td_wma_progress(void);
     td_wma_progress();
     xr_telemetry_note("telemetry=td_stream voice=0046 active=%u paused=%u locked=%u "
-                      "a=%u b=%u bank=%u seg=%u cursor=%u impacts=%u updates=%u held=%u",
-                      (unsigned)active,(unsigned)paused,locked,n0,n1,bank,seg,cursor,particles,motion,held);
+                      "a=%u b=%u bank=%u seg=%u cursor=%u impacts=%u updates=%u held=%u sfx_pcm_runs=%u sfx_ima_runs=%u",
+                      (unsigned)active,(unsigned)paused,locked,n0,n1,bank,seg,cursor,particles,motion,held,pcm_runs,ima_runs);
 #endif
     return true;
 }
