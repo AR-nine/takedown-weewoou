@@ -124,3 +124,4 @@ wiiu_cache/
 !/src/td_pilot_phase.h
 
 !/tools/report_routes.py
+!/tools/check_release.py
