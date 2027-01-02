@@ -42,9 +42,18 @@ static inline void td_update_vec(CPUContext *_xr_cpu,bool mul){
     XMM_STORE(ecx,xmm1);
     edx=eax;
     /* The output can overlap the updated operand by a single word. */
-    for(unsigned j=0;j<12;j+=4)MEM_WRITE32(eax+j,MEM_READ32(ecx+j));
-    ecx=MEM_READ32(ecx+12);
-    MEM_WRITE32(eax+12,ecx);
+    if(eax==ecx && ecx>=4096 && ecx<=XR_KERNEL_DATA_BASE-16){
+        ecx=xmm1.u[3];
+    }else if(eax-ecx>=16u && ecx-eax>=16u &&
+             eax>=4096 && eax<=XR_KERNEL_DATA_BASE-16 &&
+             ecx>=4096 && ecx<=XR_KERNEL_DATA_BASE-16){
+        XMM_STORE(eax,xmm1);
+        ecx=xmm1.u[3];
+    }else{
+        for(unsigned j=0;j<12;j+=4)MEM_WRITE32(eax+j,MEM_READ32(ecx+j));
+        ecx=MEM_READ32(ecx+12);
+        MEM_WRITE32(eax+12,ecx);
+    }
     POP32(esp,esi);
     esp=frame+12;
 }

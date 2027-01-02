@@ -21,6 +21,7 @@ static inline unsigned td_inactive_groups(const uint8_t *groups,unsigned limit,
                                          float now,float cutoff) {
     for (unsigned i=0;i<limit;i++) {
         const uint8_t *times=groups+144*i;
+        if(i+3<limit)__builtin_prefetch(times+432,0,1);
         unsigned inactive=1;
 #pragma GCC unroll 4
         for (unsigned j=0;j<4;j++) {
