@@ -130,3 +130,5 @@ wiiu_cache/
 !/src/native/graphics/material_cache.c
 !/src/native/graphics/world_renderer.c
 !/src/native/graphics/vehicle_renderer.c
+!/src/native/graphics/hud_renderer.c
+!/src/native/graphics/particle_renderer.c
