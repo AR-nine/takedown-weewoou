@@ -96,8 +96,7 @@ static inline void td_step_pair(CPUContext *_xr_cpu,uint32_t manager){
     if(!(xmm0.f[0]>MEM_READF(eax+0x84)))return;
     if((int32_t)MEM_READ32(manager+0xe9c90)>=256)return;
     esi=MEM_READ32(esp+44);
-    PUSH32(esp,esi); PUSH32(esp,ebx);
-    PUSH32(esp,0x110c97);TD_NATIVE_CALL(00011510);
+    td_push_pair(_xr_cpu,ebx,esi,0x110c97);TD_NATIVE_CALL(00011510);
     ecx=manager+0x70+eax*48;
     eax=MEM_READ32(manager+0xe9c90);
     edx=eax*48;

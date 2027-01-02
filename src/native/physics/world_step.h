@@ -93,7 +93,7 @@ void sub_001AA720(void){
             ebx=world+0x4de0;PUSH32(esp,0x1aa844);TD_TIMED(2,TD_NATIVE_CALL(001A20F0));
             esi=world+0x1265c0;TD_WORLD(0018BC90,0x1aa84f);
             edx=MEM_READ32(world+28);eax=world+0x3c910;
-            PUSH32(esp,edx);PUSH32(esp,eax);PUSH32(esp,0x1aa85f);
+            td_push_pair(_xr_cpu,eax,edx,0x1aa85f);
             TD_TIMED(0,TD_NATIVE_CALL(00110AF0));
             td_world_emitters(_xr_cpu,world);
             esi=world+0x3c910;TD_WORLD(00111850,0x1aa90c);
