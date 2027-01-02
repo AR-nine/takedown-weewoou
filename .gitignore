@@ -94,3 +94,4 @@ wiiu_cache/
 !/src/native/frame_pipeline.h
 !/tools/check_frame.py
 !/src/native/graphics/td_sector.h
+!/src/native/graphics/td_automesh.h

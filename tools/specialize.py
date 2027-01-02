@@ -15,7 +15,8 @@ WMA = {
     "00302EF3": "e5be0b56cfc8d5e4c4e2d1ea931bdc3deff9dbe078ab3f1101a69fc543f66372",
 }
 
-MATH = {"001A9170": "native/traffic/td_avoidance", "0002C0D0": "native/traffic/td_unit",
+MATH = {"00031E10": "native/graphics/td_automesh",
+        "001A9170": "native/traffic/td_avoidance", "0002C0D0": "native/traffic/td_unit",
         "00114270": "native/physics/td_bounds", "00106500": "native/physics/td_impulse",
         "001066A0": "native/physics/td_velocity", "00106590": "native/physics/td_torque",
         "00011570": "native/math/td_sign", "00031330": "native/math/td_direction",
@@ -26,6 +27,9 @@ MATH = {"001A9170": "native/traffic/td_avoidance", "0002C0D0": "native/traffic/t
         "001CF153": "td_matrix", "001B2940": "td_grid"}
 
 AUDITED = {
+    "00031AB0": "18dae629d75b572074f2af7d81ead49f80000289dd6220d5c51e573b0f9f24f5",
+    "00031E10": "721f05d43c05b657c64fce7a5da25af62f542476d6c57d2d7d914097bc454c09",
+    "00031E70": "782a4358447c4f0cf7d2d1352b46504536ecb33583cf235c52480a45c013e1ab",
     "001AD510": "5d55de6294eb347d1b708c2ace4aeffc2278b259675e3678fa3d5f939ba4758f",
     "001A9170": "758c76826108e6db05f214a21a3f09ed9dc92c21159bde24c66a5d227a7f9d07",
     "0002C0D0": "62a470c6c2f95fbfa84fd936030828649cd55c554cebdf29fd7fc8231485d043",
@@ -71,9 +75,10 @@ AUDITED = {
 
 
 CHUNKS = {
+    "00031AB0": 2, "00031E70": 2,
     "0017F7E0": 14, "001AFF70": 16,
     "0003FA20": 2,
-    **{va: {"001A9170": 15, "0002C0D0": 2,
+    **{va: {"00031E10": 2, "001A9170": 15, "0002C0D0": 2,
             "00114270": 10, "00106500": 10,
             "001066A0": 10, "00106590": 10,
             "00011570": 0, "00031330": 2,
@@ -250,8 +255,17 @@ def specialize(body, audit=False, reference=False, traffic=False):
     child = ("00011640" if "loc_001B0FE0:" in body else
              "001CF153" if "loc_0003FA20:" in body else
              "001B23F0" if "loc_001AD5E0:" in body or "loc_001AD510:" in body else None)
+    # Dynamic objects use two passes over the same 28-byte list.
+    # Keep the callback registers across material and shader changes.
+    material = "loc_00031AB0:" in body
+    wheel = "loc_00031E70:" in body
+
     def edge(m):
         call = m[0]
+        if not reference and material and call == "RECOMP_ABI_CALL(0x001D7D10u, sub_001D7D10);":
+            call = "td_renderer_mesh();"
+        if not audit and wheel and call == "RECOMP_ABI_CALL(0x00031AB0u, sub_00031AB0);":
+            call = "TD_MATH_CHILD(00031AB0);"
         if not audit and "loc_00034130:" in body:
             for leaf in ("000116A0", "00013C60", "000340E0"):
                 if call == f"RECOMP_ABI_CALL(0x{leaf}u, sub_{leaf});":
@@ -469,7 +483,7 @@ def main(src, out):
     emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
     draws = (src / "recomp_0094.c").read_text(encoding="utf-8")
     emit(out / "recomp_0094.c", nonindexed(indexed(draws)))
-    includes = ['#include "recomp_funcs.h"\n']
+    includes = ['#include "recomp_funcs.h"\nextern void td_renderer_mesh(void);\n']
     checks = []
     # Generate independent reference functions only in the private tree.
     # The test binary never links the game or calls into its main loop.
