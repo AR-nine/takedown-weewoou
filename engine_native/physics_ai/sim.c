@@ -114,6 +114,7 @@ void advance(State *s,Pad p[2]){
         bool nearby=human||fabsf(gap(a->s,s->cars[0].s))<150||
             (s->dual&&fabsf(gap(a->s,s->cars[1].s))<150);
         dynamics(a,v,control,dt,s->mode==IMPACT&&i==s->struck,nearby);
+        if(human&&s->mode==RACE)follow_step(a,dt);
 #ifdef NATIVE_LAN
         if(!i&&s->capture&&s->mode==RACE&&
            (s->runTicks==190||s->runTicks==379))

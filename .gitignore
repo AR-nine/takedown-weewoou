@@ -155,6 +155,7 @@ wiiu_cache/
 !/engine_native/tools/reference.py
 !/docs/
 !/docs/screenshots/
+!/docs/screenshots/xbox_reference.png
 !/docs/screenshots/tv_menu.png
 !/docs/screenshots/tv_race_720p.png
 !/docs/screenshots/tv_crash_720p.png
@@ -162,3 +163,5 @@ wiiu_cache/
 !/docs/screenshots/gamepad_menu.png
 !/docs/screenshots/gamepad_crash.png
 !/engine_native/assets/values.inc
+!/docs/screenshots/tv_finish.png
+!/docs/screenshots/gamepad_finish.png

@@ -1,4 +1,7 @@
 #include "core/engine.h"
+#ifdef NATIVE_LAN
+#include <coreinit/time.h>
+#endif
 
 /* Indices follow the registration sequence in values.inc. */
 enum { MASS=0, TURN_HEIGHT=11, DRAG=17, ACCEL=20, BRAKES, COAST, BOOST_MPH,
@@ -117,6 +120,11 @@ static void suspension(Car *a,const Vehicle *car,float dt){
     float front=fabsf(car->mount[0].z),rear=fabsf(car->mount[2].z);
     float wheelbase=front+rear;
     float displacement[4];
+#ifdef NATIVE_LAN
+    static uint64_t elapsed;
+    static unsigned samples;
+    uint64_t begin=OSGetSystemTime();
+#endif
     for(unsigned i=0;i<4;i++){
         V m=car->mount[i];
         V p={n.center.x+m.x*n.z+m.z*n.x,n.center.y,n.center.z-m.x*n.x+m.z*n.z};
@@ -124,6 +132,14 @@ static void suspension(Car *a,const Vehicle *car,float dt){
         a->wheel[i]=road_hit(p,y);
         displacement[i]=a->wheel[i].height-n.center.y;
     }
+#ifdef NATIVE_LAN
+    elapsed+=OSGetSystemTime()-begin;
+    if(++samples==4096){
+        xr_telemetry_note("telemetry=native_probes batches=%u total_us=%llu",
+                          samples,(unsigned long long)OSTicksToMicroseconds(elapsed));
+        samples=0;elapsed=0;
+    }
+#endif
     /* Keep the existing mass and damping denominator. In increment form,
        (mass + dt*damping)*deltaV = dt*force. The scalar force is the
        sub_00124080 block, not a replacement for its rigid-body solver. */
@@ -190,4 +206,25 @@ void dynamics(Car *a,const Vehicle *car,Pad p,float dt,bool aftertouch,bool near
     if(nearby)suspension(a,car,dt);
     else memset(a->touching,0,sizeof a->touching);
     if(a->invulnerable)a->invulnerable--;
+}
+
+
+/* sub_0015E550, normal clock branch 0x0015E5DC..0x0015E734
+   and pitch update ending at 0x0015E8B1. Column 2, component Y
+   comes from the same body matrix as object() in render/world.c.
+   Spring X defaults to 0.06 in sub_00160840 (0x00387C04).
+   The history at +1C is in degrees. */
+static float follow_pitch(float previous,float forwardY,float speed,unsigned steps,float spring){
+    float weight=speed*2.236936330795288f*.019999999552965164f;
+    if(weight>1.f)weight=1.f;
+    float decay=(1.f-spring)*weight,remaining=1.f;
+    for(unsigned i=0;i<steps;i++)remaining*=decay;
+    float angle=(float)atan2((double)forwardY,(double)sqrtf(1.f-forwardY*forwardY));
+    return (angle*57.295780181884766f-previous)*(1.f-remaining)+previous;
+}
+void follow_step(Car *car,float dt){
+    /* 0x003F720C is 60 in the original image. dt is nonnegative. */
+    unsigned steps=(unsigned)(60.f*dt+.5f);
+    car->followDegrees=follow_pitch(car->followDegrees,-sinf(car->pitch)*cosf(car->roll),
+                                    car->speed,steps,.06f);
 }

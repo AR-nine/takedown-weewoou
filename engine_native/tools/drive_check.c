@@ -44,6 +44,27 @@ uint32_t td_crc32(const uint8_t *data,unsigned length){return 0;}
 void xr_telemetry_note(const char *fmt,...){
     va_list args;va_start(args,fmt);vprintf(fmt,args);puts("");fflush(stdout);va_end(args);
 }
+extern struct WheelHit original_probe(V,float);
+extern unsigned indexed_faces(void);
+static void compare_probes(void){
+    assert(indexed_faces());
+    unsigned checked=0;
+    for(unsigned j=0;j<assets.count;j++){
+        Node at=sample(assets.distance[j],0);
+        for(unsigned car=0;car<assets.playable;car++){
+            for(unsigned w=0;w<4;w++){
+                V m=assets.fleet[car].mount[w];
+                V p={at.center.x+m.x*at.z+m.z*at.x,0,at.center.z-m.x*at.x+m.z*at.z};
+                float expected=sample(wrap(assets.distance[j]+m.z),m.x).center.y;
+                struct WheelHit old=original_probe(p,expected),now=road_hit(p,expected);
+                assert(old.hit==now.hit&&!memcmp(&old.height,&now.height,sizeof(float)));
+                assert(!memcmp(&old.normal,&now.normal,sizeof(V)));
+                checked++;
+            }
+        }
+    }
+    printf("PASS %u exact wheel queries across %u indexed face entries\n",checked,indexed_faces());
+}
 int main(int argc,char **argv){
     if(argc!=2)return 2;
     root=argv[1];
@@ -59,6 +80,7 @@ int main(int argc,char **argv){
     const Image road=assets.materials[111];
     assert(road.rgba&&road.width==256&&road.height==256);
     for(unsigned i=0;i<road.width*road.height;i++)assert(road.rgba[i*4+3]==255);
+    compare_probes();
     unsigned measured=0,walls=0;
     for(unsigned j=0;j<assets.count;j++){
         Node n=assets.path[j],at=sample(assets.distance[j],0);
@@ -111,6 +133,8 @@ int main(int argc,char **argv){
         }
     }
 #ifdef TD_REFERENCE
+    check_follow_attack();
+    puts("PASS 64 camera pitch and 192 attack candidate checks");
     puts("PASS 536 steering, 536 drift, 536 lane projections, 2144 strut motion and 2144 force comparisons");
     puts("PASS 67 x 8 x 4 generated sub_00121560 blocks");
 #endif
@@ -131,7 +155,7 @@ int main(int argc,char **argv){
         assert(atomic_load(&musicHeld)==(s.mode==IMPACT));
         for(int i=0;i<CAR_COUNT;i++){
             Car c=s.cars[i];
-            assert(isfinite(c.speed+c.lane+c.s+c.roll+c.ride+c.pitch));
+            assert(isfinite(c.speed+c.lane+c.s+c.roll+c.ride+c.pitch+c.followDegrees));
         }
     }
     assert(s.mode==RESULTS&&hits>0&&s.crashes);

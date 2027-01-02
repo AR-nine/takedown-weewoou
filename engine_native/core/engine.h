@@ -70,6 +70,7 @@ typedef struct {
     struct WheelHit { V normal; float height; bool hit; } wheel[4];
     float lastLength[4];
     bool touching[4];
+    float followDegrees;
     float crushX,crushZ;
     unsigned seed[2];
     int gear,invulnerable;
@@ -92,6 +93,7 @@ void free_contacts(void);
 struct WheelHit road_hit(V at,float expected);
 float ground(V at,float expected);
 float barrier(Node n,float side,float height);
+void follow_step(Car *,float);
 void dynamics(Car *,const Vehicle *,Pad,float,bool,bool);
 static inline unsigned vehicle_id(const State *s,unsigned j){
     if(!j)return s->playerModel;

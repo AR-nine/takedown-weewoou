@@ -249,6 +249,9 @@ void scene(const State *s,HalView view){
     SceneCamera camera={{focus.center.x-back*sinf(yaw),focus.center.y+(rear?1.9f:3.1f),
         focus.center.z-back*cosf(yaw)},yaw,(rear?-.115f:-.195f)+
         (rear?-1.f:1.f)*atan2f(ahead.center.y-behind.center.y,24),1.f};
+    /* Only replace the primary drive pitch input. The orbit and rear
+       cameras retain their separate road-relative transforms. */
+    if(!rear&&s->mode==RACE)camera.pitch=-.195f+a->followDegrees*.01745329238474369f;
     hal_mvp_camera(vp,camera,16.f/9);
     /* Extend the HAL projection to the distant scenery. */
     for(unsigned i=0;i<4;i++)vp[i*4+2]=(vp[i*4+3]-(i==3?.25f:0))*420.f/419.75f;

@@ -181,6 +181,88 @@ motion_valid:
     }
 }
 """
+def function(addr):
+    for source in args.generated.parent.glob("recomp_*.c"):
+        parts = source.read_text(encoding="utf8").split("void sub_" + addr + "(")
+        if len(parts) > 1:
+            return parts[1].split("void sub_")[0]
+    raise ValueError(addr)
+
+
+camera = function("0015E550")
+attack = function("00197430")
+# Only use the ordinary clock branch. The x87 FPATAN stack is separate
+# from the one-register shortcut used by reference_check above.
+h += """
+#include "physics_ai/attack.h"
+#undef fp_push
+#undef fp_pop
+#undef fp_top
+#define fp_push(x) (stack[++sp]=(x))
+#define fp_pop() (--sp)
+#define fp_top() stack[sp]
+#define fp_st1() stack[sp-1]
+#define CMP_NE(a,b) ((a)!=(b))
+#define CMP_GE(a,b) ((a)>=(b))
+#define CMP_L(a,b) ((a)<(b))
+#define MEM_READS8(a) ((int8_t)MEM_READ8(a))
+#define XMM_ZERO() XMM_SCALAR(0)
+#define XMM_SUB(a,b) reference_sub(a,b)
+static Reg reference_sub(Reg a,Reg b){for(int k=0;k<4;k++)a.f[k]-=b.f[k];return a;}
+static void check_follow_attack(void){
+    static union {unsigned u;float f;} ram[0x740000/4];
+    unsigned _fa,_fb,_cf,esp=4096,eax=0,ebx=8192,ecx,edx,edi=16384,esi;
+    int _fas,_fbs;
+    double _fca,_fcb;
+    Reg xmm0,xmm1,xmm2,xmm3;
+"""
+for addr in (0x38994c,0x3b1a08,0x395d78,0x3b1944,0x387c04):
+    h += f"    MEM_WRITEF({addr},{constant(addr)});\n"
+h += """
+    for(unsigned k=0;k<64;k++){
+        double stack[3];int sp=0;
+        float y=(int)(k%9)*.25f-1.f,speed=(k%8)*6.f,prior=(float)k-30;
+        esi=k/4;ecx=32768;
+        MEM_WRITEF(ecx+0xbc,speed);
+        MEM_WRITEF(edi+0x20,MEM_READF(0x387c04));
+        MEM_WRITEF(edi+0x24,.1f);
+        MEM_WRITEF(ebx+0x1c,prior);
+        MEM_WRITEF(esp+0xf4,y);
+        xmm2=XMM_SCALAR(1);
+""" + camera[camera.index("xmm1 = XMM_SCALAR(MEM_READF(ecx + 0xBC))"):camera.index("    PUSH32(esp, esi);",camera.index("xmm1 = XMM_SCALAR(MEM_READF(ecx + 0xBC))"))] + """
+        if(_fca>_fcb)xmm1=xmm2;
+""" + camera[camera.index("    xmm0 = xmm2;",camera.index("edi = MEM_READ32(ebx + 8)")):camera.index("    if (CMP_EQ(_fa, _fb)) goto loc_0015E698")] + camera[camera.index("loc_0015E698:"):camera.index("    if (CMP_EQ(_fa, _fb)) goto loc_0015E7A5")] + camera[camera.index("    xmm0 = XMM_SCALAR(MEM_READF(esp + 0xF4))"):camera.index("    PUSH32(esp, ecx);",camera.index("    xmm0 = XMM_SCALAR(MEM_READF(esp + 0xF4))"))] + """
+        same(xmm1.f[0],follow_pitch(prior,y,speed,k/4,.06f));
+    }
+    for(unsigned k=0;k<192;k++){
+        AttackPair p={.source={0,2,0},.other={159.f+k%3,2,0},
+          .duration=k&4?.2f:.1f,.minimum=.1f,.sourceIndex=1,
+          .otherOwner=k&8?1:2,.mode=k&16?3:0,.eventFlag=!!(k&32),.excluded=!!(k&64)};
+        esi=8192;edi=0;ebx=0;
+        MEM_WRITE32(esp+8,esi+0x528);
+        MEM_WRITEF(esi+0x528,p.duration);
+        MEM_WRITEF(0x3F740C,p.minimum);
+        MEM_WRITE32(0x73A1A8,32768);
+        MEM_WRITE32(esi+0xc8,16384);
+        MEM_READ8(esi+0x5b8)=p.eventFlag;
+        MEM_READ8(16384+0x19bc)=p.sourceIndex;
+        MEM_WRITE32(32768+0x1684,p.otherOwner);
+        MEM_WRITE32(32768+0x134c,p.mode);
+        MEM_WRITE32(32768+0x1198,65536);
+        MEM_READ8(65536+0x18fa)=p.excluded;
+        memcpy(&MEM_READF(16384+0x40),&p.source,sizeof(V));
+        memcpy(&MEM_READF(32768+0x40),&p.other,sizeof(V));
+        xmm2=XMM_SCALAR(MEM_READF(0x3B1944));
+""" + attack[attack.index("loc_00197470:"):attack.index("loc_00197504:")] + """
+        assert(attack_candidate(p));continue;
+loc_0019752A:
+loc_0019752C:
+        assert(!attack_candidate(p));
+    }
+}
+"""
+
+
 def check_score_registration():
     """Check the score registration against the same extracted game if present."""
     database = args.xbe.parent / "Data" / "vdb.xml"

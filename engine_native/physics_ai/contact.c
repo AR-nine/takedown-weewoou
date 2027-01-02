@@ -12,6 +12,15 @@ static unsigned key(int x,int z){
     return ((unsigned)x*0x9e3779b1u^(unsigned)z*0x85ebca77u)&(BUCKETS-1);
 }
 static int tile(float x){return (int)floorf(x*.125f);}
+static V sub(V a,V b){return (V){a.x-b.x,a.y-b.y,a.z-b.z};}
+static float dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+static V cross(V a,V b){return (V){a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+/* Compact per-bucket ranges in the same newest-first order as the wall
+   index. Exact tile coordinates keep hash collisions out of the ray test.
+   Allocation failure leaves the original ray implementation available. */
+typedef struct { int x,z; V a,b,c,n; } RoadFace;
+static unsigned first[BUCKETS+1];
+static RoadFace *road;
 static bool index_sector(const Sector *s,bool fill){
     for(unsigned g=0;g<s->groups;g++){
         Surface group=s->draws[g];
@@ -20,12 +29,18 @@ static bool index_sector(const Sector *s,bool fill){
             const uint16_t *t=s->mesh.indices+group.first+j;
             const Point *p=s->mesh.points;
             V a=p[t[0]].p,b=p[t[1]].p,c=p[t[2]].p;
+            V ab=sub(b,a),ac=sub(c,a),normal=cross(ab,ac);
+            bool floorFace=normal.y*normal.y>.5f*dot(normal,normal);
             int l=tile(fminf(a.x,fminf(b.x,c.x))),r=tile(fmaxf(a.x,fmaxf(b.x,c.x)));
             int f=tile(fminf(a.z,fminf(b.z,c.z))),e=tile(fmaxf(a.z,fmaxf(b.z,c.z)));
             for(int x=l;x<=r;x++)for(int z=f;z<=e;z++){
                 if(++used>MAX_LINKS)return false;
+                unsigned k=key(x,z);
+                if(floorFace){
+                    if(!fill)first[k]++;
+                    else if(road)road[--first[k]]=(RoadFace){x,z,a,ab,ac,normal};
+                }
                 if(fill){
-                    unsigned k=key(x,z);
                     links[used]=(Link){heads[k],p,t};heads[k]=used;
                 }
             }
@@ -34,24 +49,25 @@ static bool index_sector(const Sector *s,bool fill){
     return true;
 }
 bool prepare_contacts(void){
+    memset(first,0,sizeof first);
     for(unsigned pass=0;pass<2;pass++){
         used=0;
         for(unsigned i=0;i<assets.sectors;i++)
-            if(!index_sector(assets.sector+i,pass!=0))return false;
+            if(!index_sector(assets.sector+i,pass!=0)){free_contacts();return false;}
         if(!pass){
             links=malloc((used+1)*sizeof *links);
             if(!links)return false;
+            for(unsigned k=1;k<=BUCKETS;k++)first[k]+=first[k-1];
+            if(first[BUCKETS])road=malloc(first[BUCKETS]*sizeof *road);
         }
     }
-    xr_telemetry_note("telemetry=native_surface links=%u stations=%u meters=%u",used,assets.count,(unsigned)lap());
+    xr_telemetry_note("telemetry=native_surface links=%u stations=%u meters=%u road_bytes=%u",used,assets.count,(unsigned)lap(),road?(unsigned)(first[BUCKETS]*sizeof *road):0);
     return used>0;
 }
 void free_contacts(void){
+    free(road);road=NULL;
     free(links);links=NULL;memset(heads,0,sizeof heads);
 }
-static V sub(V a,V b){return (V){a.x-b.x,a.y-b.y,a.z-b.z};}
-static float dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
-static V cross(V a,V b){return (V){a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 static float ray(unsigned k,V origin,V direction,float best,bool down,V *normal){
     for(unsigned i=heads[k];i;i=links[i].next){
         Link l=links[i];const uint16_t *t=l.tri;
@@ -77,14 +93,39 @@ static float ray(unsigned k,V origin,V direction,float best,bool down,V *normal)
 }
 /* Keep the winning triangle normal with the height. No mesh normal is
    assigned to the path elevation fallback, including on stacked decks. */
-struct WheelHit road_hit(V p,float expected){
+static struct WheelHit probe(V p,float expected,bool cached){
     V n={0};
     p.y=expected+1;
-    float d=ray(key(tile(p.x),tile(p.z)),p,(V){0,-1,0},2,true,&n);
+    int x=tile(p.x),z=tile(p.z);
+    unsigned k0=key(x,z);
+    V down={0,-1,0};
+    float d=2;
+    if(!cached||!road)d=ray(k0,p,down,d,true,&n);
+    else for(unsigned j=first[k0];j<first[k0+1];j++){
+        const RoadFace *f=road+j;
+        if(f->x!=x||f->z!=z)continue;
+        /* Keep the same FP evaluation and strict depth tie-break as ray(). */
+        V q=cross(down,f->c);
+        float det=dot(f->b,q);
+        if(fabsf(det)<1e-6f)continue;
+        V h=sub(p,f->a);
+        float u=dot(h,q)/det;
+        if(u<0||u>1)continue;
+        V w=cross(h,f->b);
+        float v=dot(down,w)/det;
+        if(v<0||u+v>1)continue;
+        float hit=dot(f->c,w)/det;
+        if(hit>=0&&hit<d){d=hit;n=f->n;}
+    }
     if(d>=2)return (struct WheelHit){.height=expected};
     float k=copysignf(1.f/sqrtf(dot(n,n)),n.y);
     return (struct WheelHit){{n.x*k,n.y*k,n.z*k},p.y-d,true};
 }
+struct WheelHit road_hit(V p,float expected){return probe(p,expected,true);}
+#ifdef TD_HOST
+struct WheelHit original_probe(V p,float expected){return probe(p,expected,false);}
+unsigned indexed_faces(void){return road?first[BUCKETS]:0;}
+#endif
 float ground(V p,float expected){
     return road_hit(p,expected).height;
 }

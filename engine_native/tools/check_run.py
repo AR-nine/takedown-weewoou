@@ -72,6 +72,13 @@ def check(path):
         require(any(r.get("wheel_hits") == "4" for r in samples), "no four-wheel mesh sample")
         require(any(int(r["boost"]) for r in samples), "missing boost")
         require(any(int(r["slip_milli"]) > 0 for r in samples), "missing slip")
+    probes = events("native_probes")
+    require(probes and int(events("native_surface")[0].get("road_bytes",0)) > 0,
+            "no cached four-wheel timing")
+    timings = [int(r["total_us"])/int(r["batches"]) for r in probes]
+    print(f"Four wheel probes: {sum(timings)/len(timings):.3f} us mean, "
+          f"{max(timings):.3f} us worst batch mean over {len(timings)} batches")
+    require(max(timings)<200, "mean four-wheel contact budget exceeded")
     profiles = events("native_profile")
     require(all(int(r["underruns"]) == 0 for r in profiles), "AX underrun")
     totals = {int(r["mode"]): r for r in profiles}

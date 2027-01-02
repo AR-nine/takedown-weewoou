@@ -260,11 +260,35 @@ no-slam wait and 640EA714 a 0.1-second no-slam contact minimum. These
 values do not establish which participant caused a crash. They are
 not used as substitutes for the scoring or camera state machines.
 
-`sub_00160840` registers follow camera offsets, focus, spring coefficients
-and down angle. `sub_0004DD00` references an Aftertouch name. Neither
-observation identifies the per-frame logic for camera motion or air control.
-The existing crash camera, impulse model, weighted deformation and audio
-trigger remain experimental.
+### Camera pitch and attack selection
+
+The host reference test compares the following slices to local generated C.
+
+* `sub_0015E550`, 0x0015E5DC through 0x0015E734 and 0x0015E8B1,
+  passed 64/64 normal-clock pitch cases. Race follow uses the vehicle
+  forward axis and the spring default registered by `sub_00160840`.
+  Camera position, boost FOV, shake and the crash view remain unverified.
+* `sub_00197430`, 0x00197470 through 0x0019752C, passed 192/192
+  candidate checks with controlled owner, contact time, distance and
+  exclusion inputs. The race lacks the corresponding contact history
+  and owner slots. This filter stays outside scoring.
+
+Collision impulses, spin, Takedown/Shunt/Slam rules, BGV deformation,
+Aftertouch control, AWD triggering and music transitions have no complete
+reference match. Existing experimental paths remain in place.
+
+### Road query budget
+
+A compact index groups driveable triangles by hashed 8 m cell and checks
+exact cell coordinates. Precomputed edges and normals occupy 12,061,952
+bytes on C3 including the other triangle fields. The original mesh query
+remains available if allocation fails. Hit status, height and normal matched
+the previous native query bit for bit across 271,484 probes (1,013 stations,
+67 vehicles, four wheels). This tests regressions against the port only.
+
+Five LAN timing batches of 4,096 four-wheel queries averaged 7.760 us per
+vehicle in Cemu. The slowest batch averaged 8.927 us. Individual worst-case
+latency and console performance are unknown.
 
 ### Screenshot workflow
 

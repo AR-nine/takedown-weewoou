@@ -15,6 +15,16 @@ original resolution. The GamePad switches to a rear view during solo driving.
 | ![Garage menu on TV](docs/screenshots/tv_menu.png) | ![Garage menu on GamePad](docs/screenshots/gamepad_menu.png) |
 | ![Driving on C3](docs/screenshots/tv_race_720p.png) | ![C3 rear view](docs/screenshots/gamepad_rear.png) |
 | ![Impact Time](docs/screenshots/tv_crash_720p.png) | ![Rear camera during impact](docs/screenshots/gamepad_crash.png) |
+| ![Finish after six impacts](docs/screenshots/tv_finish.png) | ![Finish on GamePad](docs/screenshots/gamepad_finish.png) |
+
+### Xbox and Wii U
+
+| Xbox in xemu | Native build in Cemu |
+| --- | --- |
+| ![Original Xbox game](docs/screenshots/xbox_reference.png) | ![Native driving](docs/screenshots/tv_race_720p.png) |
+
+The cars and locations differ. These captures illustrate the two builds
+and cannot establish visual or physical equivalence.
 
 ## Native driving test
 
@@ -39,6 +49,8 @@ Takedown rules remain incomplete.
 | `sub_0011ECF0` | 0x0011F26A and 0x0011F33B ordinary steering | Yes |
 | `sub_0011ECF0` | 0x0011F593 slide target | Yes, local lane inputs |
 | `sub_00124080` | 0x00124140 length stop, 0x0012420A travel and 0x00124288 force | Yes, local integrator |
+| `sub_0015E550` | Normal-clock camera pitch | Yes, solo race follow view |
+| `sub_00197430` | Attack candidate filter | Host tests only |
 
 The [host checks](engine_native/README.md#steering-drift-and-suspension-reference-slices)
 matched 536 steering cases, 536 slide targets, 536 projected directions,
@@ -59,25 +71,24 @@ suspension, collisions, camera or Aftertouch. See the [reference test](engine_na
 
 ### Cemu 2.6 verification
 
-On January 2, 2027 the LAN build finished a visible Vulkan run with six
-impacts, 36 sectors and 6,465 driving and impact frames. The log recorded
-no AX underruns or GX2 fence waits. At ticks 190 (boost) and 379 (brake
-and turn, slip 0.748), all four probes hit triangles.
+The January 2, 2027 visible Vulkan LAN run finished with six impacts,
+36 sectors, no logged GX2 fence waits and no AX underruns. All four
+wheels hit the mesh at tick 190 (boost) and 379 (turn under braking).
 
 | Mode | Frames | Mean FPS | Mean frame time |
 | --- | ---: | ---: | ---: |
-| Menu | 1,164 | 46.52 | 21.496 ms |
-| Garage | 75 | 44.17 | 22.642 ms |
-| Driving | 6,038 | 43.03 | 23.242 ms |
-| Impact | 427 | 43.15 | 23.175 ms |
+| Menu | 1,489 | 59.51 | 16.803 ms |
+| Garage | 101 | 60.06 | 16.650 ms |
+| Driving | 8,421 | 60.05 | 16.654 ms |
+| Impact | 588 | 59.60 | 16.777 ms |
 
-The last paired counters recorded 6,360 TV draws and 3,180 rear draws.
-The 854x480 rear view was updated every other solo frame, about 21.5
-updates per second. This run missed the 60/30 target. Another emulator
-was active on the host, so the change from the previous 59.82 FPS driving
-run cannot be attributed to a particular cause. Wii U timing is untested.
-Cemu's internal pixel probe returned zeros. The gallery uses unmodified
-F12 captures from this run.
+The last paired counters show 9,000 TV draws and 4,500 rear draws.
+Four-wheel queries averaged 7.760 microseconds per vehicle. xemu was
+closed before this run. The earlier 43.03 FPS run had xemu open, so
+the effect of the new index alone is unknown. Wii U timing is untested.
+The internal pixel probe returned zeros. The race, impact and finish
+images are Cemu F12 captures from this run. Menu images are retained
+from the previous build.
 
 ## Reference port
 
