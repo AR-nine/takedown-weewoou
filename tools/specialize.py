@@ -47,6 +47,7 @@ DISPATCH = {
     "001E1690": (20, "65841333e7e2259ff2e084635fb643da85eaef2dc80250aed3d2ad3613e58ff7"),
 }
 DISPATCH_UNITS = (
+    "dispatch_fast.c",
     "physics/boost_score.h",
     "physics/part_pose.h",
     "traffic/traffic_step.h",

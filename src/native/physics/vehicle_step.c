@@ -7,8 +7,7 @@
 } while(0)
 
 /* Keep binary32 products and the guest's (x+y)+z reduction order. */
-void sub_00114E60(void){
-    XR_RECOMP_CONTEXT();
+TD_NATIVE_ENTRY(00114E60){
     PUSH32(esp,g_ebp);
     uint32_t frame=esp;
     g_ebp=g_seh_ebp=frame;
@@ -190,7 +189,7 @@ static void td_step_pool(CPUContext *_xr_cpu,uint32_t manager){
     }
     esi=manager;
     PUSH32(esp,0x110ebe);
-    sub_00114E60();
+    TD_NATIVE_CALL(00114E60);
     ebx=MEM_READ32(esp+0x23c);
     PUSH32(esp,ebx);PUSH32(esp,0x64ace8);
     TD_STEP_CALL(0010D1C0,0x110ed0);
@@ -269,8 +268,7 @@ static void td_step_pool(CPUContext *_xr_cpu,uint32_t manager){
     }while(eax);
 }
 
-void sub_00110AF0(void){
-    XR_RECOMP_CONTEXT();
+TD_NATIVE_ENTRY(00110AF0){
     esp-=0x224;
     PUSH32(esp,ebx); PUSH32(esp,g_seh_ebp);
     uint32_t manager=MEM_READ32(esp+0x230);
@@ -336,7 +334,7 @@ void sub_00110AF0(void){
         edi=manager+0xe6c90;
         do{
             PUSH32(esp,manager); eax=edi;
-            PUSH32(esp,0x110df9);sub_00111CD0();
+            PUSH32(esp,0x110df9);TD_NATIVE_CALL(00111CD0);
             eax=MEM_READ32(manager+0xe9c90);
             esi++;edi+=48;
         }while((int32_t)esi<(int32_t)eax);

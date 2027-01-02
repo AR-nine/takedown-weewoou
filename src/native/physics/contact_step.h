@@ -226,8 +226,7 @@ static void td_contact_damage(CPUContext *_xr_cpu,uint32_t frame){
     PUSH32(esp,esi);esi=0x64ace8;
     TD_CONTACT_CALL(0010E690,0x11215b);
 }
-void sub_00111CD0(void){
-    XR_RECOMP_CONTEXT();
+TD_NATIVE_ENTRY(00111CD0){
     PUSH32(esp,g_ebp);
     uint32_t frame=esp;
     g_ebp=g_seh_ebp=frame;

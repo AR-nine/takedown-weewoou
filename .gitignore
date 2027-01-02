@@ -106,3 +106,4 @@ wiiu_cache/
 !/src/native/physics/part_pose.h
 !/src/native/physics/boost_score.h
 !/tools/race_profile.py
+!/src/native/dispatch_fast.c

@@ -1,8 +1,7 @@
 /* Impact path 12E4D0 -> 12D640 -> 1295B0. Rotate the component
  * around its supplied pivot. The final output may alias either input. */
 #pragma once
-void sub_000116E0(void){
-    XR_RECOMP_CONTEXT();
+TD_NATIVE_ENTRY(000116E0){
     PUSH32(esp,g_ebp);
     unsigned frame=esp;
     g_ebp=g_seh_ebp=frame;
@@ -44,7 +43,7 @@ void sub_001295B0(void){
     PUSH32(esp,eax);ecx=local+64;PUSH32(esp,ecx);
     xmm0=td_vec_SUB(xmm0,xmm1);ecx=local;
     XMM_STORE(local+48,xmm0);
-    PUSH32(esp,0x1295ff);sub_000116E0();
+    PUSH32(esp,0x1295ff);TD_NATIVE_CALL(000116E0);
     xmm1=XMM_MEM(esi);
     for(unsigned j=0;j<4;j++){
         xmm0=XMM_MEM(eax+j*16);

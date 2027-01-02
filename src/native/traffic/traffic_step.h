@@ -329,8 +329,7 @@ static void td_traffic_spawn(CPUContext *_xr_cpu,uint32_t frame){
         esi+=0x118;MEM_WRITE32(esp+40,eax);
     }while((int32_t)eax<(int32_t)edx);
 }
-void sub_001A20F0(void){
-    XR_RECOMP_CONTEXT();
+TD_NATIVE_ENTRY(001A20F0){
     PUSH32(esp,g_ebp);uint32_t frame=esp;
     g_ebp=g_seh_ebp=frame;
     esp=(frame&~15u)-0x728;
