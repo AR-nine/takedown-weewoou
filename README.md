@@ -37,14 +37,16 @@ Takedown rules remain incomplete.
 | `sub_00134710` | Field mapping for steering and both axles | Used as layout reference |
 | `sub_00121560` | Four transmission blocks | Yes, timed boost branch |
 | `sub_0011ECF0` | 0x0011F26A and 0x0011F33B ordinary steering | Yes |
-| `sub_0011ECF0` | 0x0011F593 slide target | Host comparison only |
-| `sub_00124080` | 0x00124288 spring and damper force | Host comparison only |
+| `sub_0011ECF0` | 0x0011F593 slide target | Yes, local lane inputs |
+| `sub_00124080` | 0x00124140 length stop, 0x0012420A travel and 0x00124288 force | Yes, local integrator |
 
 The [host checks](engine_native/README.md#steering-drift-and-suspension-reference-slices)
-matched 536 steering cases, 536 slide targets and 2,144 wheel force inputs.
-The active suspension, drift model, road contact, impact impulse, camera
-and crash controls still use prototype logic. Original Aftertouch and
-Takedown scoring have not been verified or enabled.
+matched 536 steering cases, 536 slide targets, 536 projected directions,
+2,144 wheel motion cases and 2,144 force cases. All 1,013 C3 route probes
+returned upward unit normals. The active wheel rays query rendered triangles.
+Original collision flags, vehicle impulses, Takedown scoring, deformation,
+follow camera, drift transitions and Aftertouch still lack equivalent
+end-to-end implementations.
 
 ### Verified transmission blocks
 
@@ -57,28 +59,25 @@ suspension, collisions, camera or Aftertouch. See the [reference test](engine_na
 
 ### Cemu 2.6 verification
 
-The final January 2, 2027 Vulkan run reached the finish with six impacts,
-36 sectors and 8,961 driving and impact frames. H264DEC started. The log
-recorded zero AX underruns and no GX2 fence waits or stalls. The input
-test registered boost at tick 190 and slip of 0.486 at tick 379. This
-exercises the prototype and does not establish original drift or Aftertouch.
+On January 2, 2027 the LAN build finished a visible Vulkan run with six
+impacts, 36 sectors and 6,465 driving and impact frames. The log recorded
+no AX underruns or GX2 fence waits. At ticks 190 (boost) and 379 (brake
+and turn, slip 0.748), all four probes hit triangles.
 
 | Mode | Frames | Mean FPS | Mean frame time |
 | --- | ---: | ---: | ---: |
-| Menu | 1,494 | 59.67 | 16.760 ms |
-| Garage | 102 | 60.34 | 16.574 ms |
-| Driving | 8,387 | 59.82 | 16.716 ms |
-| Impact | 574 | 57.66 | 17.343 ms |
+| Menu | 1,164 | 46.52 | 21.496 ms |
+| Garage | 75 | 44.17 | 22.642 ms |
+| Driving | 6,038 | 43.03 | 23.242 ms |
+| Impact | 427 | 43.15 | 23.175 ms |
 
-The last paired counters recorded 8,880 TV draws and 4,440 rear draws.
-The 854x480 rear camera reuses the previous frame on alternate solo
-driving and impact frames. This measures render cadence in Cemu. Hardware
-frame pacing still requires a Wii U test.
-
-The pixel readback probe returned zeros. The gallery uses Cemu F12 pairs
-from the first verification run (garage) and the final run (driving and
-impact). The second build fixes alpha rejection on C3 road material 111.
-The captures do not rule out missing geometry elsewhere on the route.
+The last paired counters recorded 6,360 TV draws and 3,180 rear draws.
+The 854x480 rear view was updated every other solo frame, about 21.5
+updates per second. This run missed the 60/30 target. Another emulator
+was active on the host, so the change from the previous 59.82 FPS driving
+run cannot be attributed to a particular cause. Wii U timing is untested.
+Cemu's internal pixel probe returned zeros. The gallery uses unmodified
+F12 captures from this run.
 
 ## Reference port
 

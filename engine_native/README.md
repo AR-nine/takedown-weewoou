@@ -110,7 +110,7 @@ manual takeover until relaunch.
 * CPU2 advances 20 vehicles at a fixed 1/60 s tick with up to four catch-up
   ticks. The shift thresholds, hold times, torque curve, drive ratios
   and boost kick use the transmission code in `sub_00121560` as a reference.
-  Spring impulses run in left and right pairs. The remaining force integrator,
+  Each wheel keeps its own contact and strut history. The remaining force integrator,
   tire slip, boost budget, RPM limiter, race grid and traffic logic are
   approximations. No original per-frame trajectory comparison is available.
 * Contacts transfer normal momentum using the two vehicle masses.
@@ -222,7 +222,7 @@ of the transmission or the live Xbox vehicle layout.
 
 The same command reads `recomp_0010.c` beside `recomp_0011.c`. Each of
 67 cars supplies eight input fixtures. Steering and drift produce 536
-comparisons each. Four wheel positions give 2,144 strut comparisons.
+comparisons each. The host also checks 536 projected directions and 2,144 cases each for strut travel and force.
 These tests target isolated host arithmetic with floating-point contraction
 disabled. They do not check a PowerPC trace against an Xbox recording.
 
@@ -232,12 +232,39 @@ disabled. They do not check a PowerPC trace against an Xbox recording.
   change. The output at 0x0011F36A uses the sign convention of the original
   X axis. The native adapter mirrors it for the existing scene coordinates.
   Forced steering lock and the full state machine are not ported.
-* 0x0011F593 in the same function computes the slide target at +1440.
-  The test supplies the absolute dot product and the input registers.
-* `sub_00124080` at 0x00124288 combines spring and damper contributions.
-  The test provides the extension and contact speed from a fixture.
-  The last two slices remain isolated because the runtime does not yet
-  reproduce their upstream collision and orientation data.
+* The active drift branch calls the slide calculation at 0x0011F593.
+  The host checks the preceding 0x0011F54C dot product with equivalent
+  lane-space inputs. The scale is the cosine of Max Drift Angle from
+  +1A0, written to +13D0 by `sub_00134710`. The fixture uses host cos
+  for x87 FCOS. The native adapter projects velocity using the local
+  hull yaw. It still uses the prototype drift gate and response.
+  `sub_00118410` reads independent channels +9C and +A0. The port maps
+  these to brake and Xbox B pressure during driving. This mapping has
+  not been validated against recorded controller data.
+* `sub_00124080` at 0x00124140 clamps spring length to a quarter of rest
+  length. The normal timestep path at 0x0012420A computes extension and
+  compression rate. At 0x00124288 the game combines spring and damper
+  contributions. The native adapter uses the previous length of each
+  wheel, discarding stale samples when a vehicle leaves the active set.
+  The local mass integrator remains. Tests exclude the special +210
+  override and the scaled timestep branch. Runtime wheel hits retain
+  triangle elevation and an upward unit normal. A missing hit retains
+  the BGD height with a zero normal. The solver currently uses height.
+
+### Source mapping still under investigation
+
+When Data/vdb.xml is beside the XBE, reference.py verifies three keys
+registered by `sub_00190430` under Score/Boost/Takedowns. In the tested
+data B907FD65 gives a two-second crash wait, EE6A2EEE a one-second
+no-slam wait and 640EA714 a 0.1-second no-slam contact minimum. These
+values do not establish which participant caused a crash. They are
+not used as substitutes for the scoring or camera state machines.
+
+`sub_00160840` registers follow camera offsets, focus, spring coefficients
+and down angle. `sub_0004DD00` references an Aftertouch name. Neither
+observation identifies the per-frame logic for camera motion or air control.
+The existing crash camera, impulse model, weighted deformation and audio
+trigger remain experimental.
 
 ### Screenshot workflow
 

@@ -31,8 +31,22 @@ steering = (args.generated.parent / "recomp_0010.c").read_text(encoding="utf8").
 strut = args.generated.read_text(encoding="utf8").split("void sub_00124080(")[1].split("void sub_")[0]
 force = strut.split("loc_0012427E:")[1].split("XMM_STORE(edi + -32, xmm0);")[1]
 force = force[force.index("xmm0 = XMM_SCALAR"):force.index("xmm1 = XMM_MEM(edi)")]
+mapping = args.generated.read_text(encoding="utf8").split("void sub_00134710(")[1].split("void sub_")[0]
+angle = mapping[mapping.index("xmm1 = XMM_SCALAR(MEM_READF(ecx + 0x1A0))"):mapping.index("edx = MEM_READ32(ecx + 0x1A4)")]
 h = """
 typedef struct {float f[4];} Reg;
+static Reg reference_load(const void *p){Reg r;memcpy(&r,p,sizeof r);return r;}
+static Reg reference_mul(Reg a,Reg b){for(int k=0;k<4;k++)a.f[k]*=b.f[k];return a;}
+static Reg reference_shuffle(Reg a,Reg b,unsigned m){
+    return (Reg){{a.f[m&3],a.f[(m>>2)&3],b.f[(m>>4)&3],b.f[m>>6]}};
+}
+#define XMM_MEM(a) reference_load(&ram[(a)/4])
+#define XMM_MUL reference_mul
+#define XMM_SHUFFLE reference_shuffle
+#define fp_push(v) (top=(v))
+#define fp_top() top
+#define fp_pop() ((void)0)
+#define recomp_x87_fcos(p,cc) (*(p)=cos(*(p)))
 #define XMM_SCALAR(a) ((Reg){{a}})
 #define MEM_READ32(a) ram[(a)/4].u
 #define MEM_WRITE32(a,v) (MEM_READ32(a)=(v))
@@ -47,7 +61,7 @@ static void same(float a,float b){assert(!memcmp(&a,&b,4));}
 static void reference_check(const float *v){
     static union {unsigned u; float f;} ram[0x400000/4];
 """
-for address in (0x3925a4, 0x38994c, 0x3b1684, 0x3b1730, 0x3a55f8):
+for address in (0x3a1248, 0x3925a4, 0x38994c, 0x3b1684, 0x3b1730, 0x3a55f8):
     h += f"    MEM_WRITEF({address},{constant(address)});\n"
 h += """
     for(unsigned i=0;i<8;i++){
@@ -102,7 +116,29 @@ loc_0011F309:
 """ + steering[steering.index("loc_0011F33B:"):steering.index("esi = ebx + 0x1448;")] + """
         same(steering_deg(v,speed,request,&history),MEM_READF(ebx+0x1164));
         same(history,MEM_READF(ebx+0x1408));
-        float dot_abs=fabsf(request),scale=.75f,pedal=i*.03125f,pressure=i*.125f;
+        /* Check both the synthetic scalar cases and the runtime lane
+           projection against the generated three-component SSE sequence. */
+        for(unsigned lane=0;lane<2;lane++){
+        double top;
+        Reg xmm7;
+        Car car={.speed=1.f+speed,.dx=request,.steer=history};
+        Pad pad={.brake=i*.03125f,.pressure=i*.125f};
+        float dot_abs=fabsf(request),scale=.75f,pedal=pad.brake,pressure=pad.pressure;
+        if(lane){
+            ecx=32768;eax=ebx;
+            MEM_WRITEF(ecx+0x1a0,v[58]);
+            xmm0=XMM_SCALAR(MEM_READF(0x3a1248));
+""" + angle + """
+            scale=MEM_READF(ebx+0x13d0);
+            float norm=hypotf(car.dx,car.speed);
+            MEM_WRITE32(ebx+0x204,65536);
+            MEM_WRITEF(65536,cosf(car.steer));
+            MEM_WRITEF(65536+8,-sinf(car.steer));
+            MEM_WRITEF(ebx+0xc0,car.dx/norm);
+            MEM_WRITEF(ebx+0xc8,car.speed/norm);
+""" + steering[steering.index("loc_0011F54C:"):steering.index("fp_pop();",steering.index("loc_0011F54C:"))+9] + """
+            dot_abs=MEM_READF(esp+0x10);
+        }
         MEM_WRITEF(esp+0x10,dot_abs);
         MEM_WRITEF(ebx+0x13d0,scale);
         MEM_WRITEF(ebx+0x1390,v[50]);
@@ -112,8 +148,27 @@ loc_0011F309:
         xmm1=XMM_SCALAR(1);
 """ + steering[steering.index("xmm0 = XMM_SCALAR",steering.index("fp_pop();",steering.index("loc_0011F54C:"))):steering.index("loc_0011F638:")] + """
         same(slide_target(v,dot_abs,scale,1,pedal,pressure),MEM_READF(ebx+0x1440));
+        if(lane)same(lane_slide(&car,v,pad),MEM_READF(ebx+0x1440));
+        }
         for(unsigned wheel=0;wheel<4;wheel++){
             unsigned j=wheel<2?1:5;
+            float rest=v[j+1], length=rest*(request+1.f), prior=rest*.875f;
+            float rate, extension=strut_motion(length,rest,prior,DT,&rate);
+            unsigned ebp=8192;
+            edi=4096;
+            MEM_WRITEF(edi+0x44,0.f);
+            MEM_WRITEF(edi+0x40,-prior);
+            MEM_WRITEF(ebp+12,DT);
+            Reg xmm3;
+            xmm1=XMM_SCALAR(length);
+            xmm2=XMM_SCALAR(rest);
+""" + strut[strut.index("loc_00124140:"):strut.index("    xmm0 = XMM_SCALAR(MEM_READF(ebx + 0xBC)",strut.index("loc_00124162:"))].replace("goto loc_001241E7;", "goto motion_valid;") + """
+motion_valid:
+            xmm3=XMM_SCALAR(MEM_READF(esp+0x30));
+""" + strut[strut.index("    xmm0 = XMM_SCALAR(MEM_READF(edi + 0x44)",strut.index("loc_0012420A:")):strut.index("    if (CMP_EQ",strut.index("loc_0012420A:"))] + strut[strut.index("loc_0012423D:"):strut.index("loc_00124242:")] + """
+            same(extension,MEM_READF(esp+0x9c));
+            same(rate,xmm0.f[0]);
+            edi=i!=0;
             float ext=v[j+1]*request, velocity=(float)wheel-request;
             MEM_WRITEF(esp+0xa4,ext);
             MEM_WRITEF(esp+0x74,v[j+2]);
@@ -126,4 +181,45 @@ loc_0011F309:
     }
 }
 """
+def check_score_registration():
+    """Check the score registration against the same extracted game if present."""
+    database = args.xbe.parent / "Data" / "vdb.xml"
+    if not database.exists():
+        return
+    raw = database.read_bytes()
+    version, size = struct.unpack_from("<II", raw)
+    if version != 2 or size > (len(raw)-20)//8:
+        raise ValueError("Unexpected ValueDB header")
+    entries = {key: value for value, key in struct.iter_unpack("<fI", raw[20:20+size*8])}
+    for file in args.generated.parent.glob("recomp_*.c"):
+        parts = file.read_text(encoding="utf8").split("void sub_00190430(")
+        if len(parts) > 1:
+            registration = parts[1].split("void sub_")[0]
+            break
+    else:
+        raise ValueError("Missing sub_00190430")
+    for address in (0x3B0C30, 0x3B0C04, 0x3B0BC8):
+        if f"0x{address:X}" not in registration:
+            raise ValueError("Unknown score registration")
+        for va, _, offset, count in regions:
+            if va <= address < va+count:
+                start = offset+address-va
+                name = image[start:start+96].split(bytes(1))[0]
+                break
+        else:
+            raise ValueError("Missing score label")
+        # Signed SAR and uncomplemented key used by sub_001AF250.
+        h32 = -1
+        for byte in name + b"Score/Boost/Takedowns/../Export/ValueDB/Score.cfg":
+            crc = (h32 ^ byte) & 255
+            for _ in range(8):
+                crc = (crc >> 1) ^ (0xedb88320 if crc & 1 else 0)
+            h32 = ((h32 >> 8) ^ crc) & 0xffffffff
+            if h32 >= 0x80000000:
+                h32 -= 0x100000000
+        key = h32 & 0xffffffff
+        print(f"sub_00190430 {key:08X} {name.decode('ascii')} = {entries[key]:g}")
+
+
+check_score_registration()
 args.out.write_text(h,encoding="utf8")

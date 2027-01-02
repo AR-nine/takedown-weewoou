@@ -52,7 +52,7 @@ void free_contacts(void){
 static V sub(V a,V b){return (V){a.x-b.x,a.y-b.y,a.z-b.z};}
 static float dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 static V cross(V a,V b){return (V){a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
-static float ray(unsigned k,V origin,V direction,float best,bool down){
+static float ray(unsigned k,V origin,V direction,float best,bool down,V *normal){
     for(unsigned i=heads[k];i;i=links[i].next){
         Link l=links[i];const uint16_t *t=l.tri;
         V a=l.p[t[0]].p,b=sub(l.p[t[1]].p,a),c=sub(l.p[t[2]].p,a);
@@ -68,14 +68,25 @@ static float ray(unsigned k,V origin,V direction,float best,bool down){
         float v=dot(direction,w)/det;
         if(v<0||u+v>1)continue;
         float hit=dot(c,w)/det;
-        if(hit>=0&&hit<best)best=hit;
+        if(hit>=0&&hit<best){
+            best=hit;
+            if(normal)*normal=n;
+        }
     }
     return best;
 }
-float ground(V p,float expected){
+/* Keep the winning triangle normal with the height. No mesh normal is
+   assigned to the path elevation fallback, including on stacked decks. */
+struct WheelHit road_hit(V p,float expected){
+    V n={0};
     p.y=expected+1;
-    float d=ray(key(tile(p.x),tile(p.z)),p,(V){0,-1,0},2,true);
-    return d<2?p.y-d:expected;
+    float d=ray(key(tile(p.x),tile(p.z)),p,(V){0,-1,0},2,true,&n);
+    if(d>=2)return (struct WheelHit){.height=expected};
+    float k=copysignf(1.f/sqrtf(dot(n,n)),n.y);
+    return (struct WheelHit){{n.x*k,n.y*k,n.z*k},p.y-d,true};
+}
+float ground(V p,float expected){
+    return road_hit(p,expected).height;
 }
 float barrier(Node n,float side,float height){
     V origin=n.center,dir={side*n.z,0,-side*n.x};
@@ -85,7 +96,7 @@ float barrier(Node n,float side,float height){
     int x=tile(origin.x+dir.x*d),z=tile(origin.z+dir.z*d);
     for(int i=a;;i+=x>a?1:-1){
         for(int j=b;;j+=z>b?1:-1){
-            d=ray(key(i,j),origin,dir,d,false);
+            d=ray(key(i,j),origin,dir,d,false,NULL);
             if(j==z)break;
         }
         if(i==x)break;

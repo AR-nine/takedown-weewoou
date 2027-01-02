@@ -18,7 +18,7 @@ void read_input(State *s,Pad p[2]){
             for(int k=12;k<20;k+=2)active|=abs((int16_t)(b[k]|b[k+1]<<8))>3300;
             if(active){s->pilot=false;xr_telemetry_note("telemetry=manual pad=%u",i);}
         }
-        p[i]=(Pad){ok,edge&256,edge&16,edge&(512|32),edge&(15|2048),keys&256,keys&1024,x,b[11]/255.f,b[10]/255.f};
+        p[i]=(Pad){ok,edge&256,edge&16,edge&(512|32),edge&(15|2048),keys&256,keys&1024,x,b[11]/255.f,b[10]/255.f,b[5]/255.f};
         Car *c=s->cars+i;
         unsigned power=(i&&!s->dual)?0:s->mode==IMPACT&&s->age<18?52000:
             s->mode==RACE&&(fabsf(c->slip)>.4f||p[i].boost)?14500:0;

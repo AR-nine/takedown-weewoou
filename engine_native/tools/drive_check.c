@@ -64,7 +64,10 @@ int main(int argc,char **argv){
         Node n=assets.path[j],at=sample(assets.distance[j],0);
         assert(fabsf(n.center.x-at.center.x)<.001f&&fabsf(n.center.z-at.center.z)<.001f);
         /* Two offsets distinguish a surface hit from returning the input. */
-        float y=ground(n.center,n.center.y);
+        struct WheelHit hit=road_hit(n.center,n.center.y);
+        V m=hit.normal;
+        assert(hit.hit&&m.y>0&&fabsf(m.x*m.x+m.y*m.y+m.z*m.z-1)<1e-5f);
+        float y=hit.height;
         float y2=ground(n.center,n.center.y+.01f);
         if(fabsf(y-y2)<.001f)measured++;
         for(int side=-1;side<=1;side+=2){
@@ -93,14 +96,22 @@ int main(int argc,char **argv){
         assert(v->weighted&&v->hull.count&&v->tune.fields==59);
         for(unsigned j=0;j<8;j++){
             Car c={.gear=1,.speed=j*8,.boost=1};
-            Pad control={.gas=1,.x=.2f,.boost=j&1};
+            Pad control={.gas=1,.x=.2f,.boost=j&1,.brake=j==7,.pressure=j==7};
+            if(j==7&&c.speed*MPH>=v->tune.v[DRIFT_SPEED]){
+                float target=lane_slide(&c,v->tune.v,control);
+                assert(target>=v->tune.v[SLIDE_MIN]&&target<=v->tune.v[SLIDE_MAX]);
+            }
             for(int k=0;k<30;k++)dynamics(&c,v,control,DT,false,true);
+            for(unsigned w=0;w<4;w++){
+                assert(isfinite(c.wheel[w].height+c.travel[w]+c.vertical[w]));
+                if(c.wheel[w].hit)assert(c.wheel[w].normal.y>0);
+            }
             assert(isfinite(c.speed+c.ride+c.roll+c.pitch+c.omega+c.dx)&&c.gear>=1&&
                    c.gear<=(int)v->tune.gears);
         }
     }
 #ifdef TD_REFERENCE
-    puts("PASS 536 steering, 536 drift and 2144 strut comparisons");
+    puts("PASS 536 steering, 536 drift, 536 lane projections, 2144 strut motion and 2144 force comparisons");
     puts("PASS 67 x 8 x 4 generated sub_00121560 blocks");
 #endif
     puts("PASS projected hull overlap and separation on 67 models");

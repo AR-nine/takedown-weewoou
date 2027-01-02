@@ -117,8 +117,9 @@ void advance(State *s,Pad p[2]){
 #ifdef NATIVE_LAN
         if(!i&&s->capture&&s->mode==RACE&&
            (s->runTicks==190||s->runTicks==379))
-            xr_telemetry_note("telemetry=native_vehicle tick=%u boost=%u slip_milli=%d",
-                s->runTicks,(unsigned)a->boosting,(int)(a->slip*1000));
+            xr_telemetry_note("telemetry=native_vehicle tick=%u boost=%u slip_milli=%d wheel_hits=%u",
+                s->runTicks,(unsigned)a->boosting,(int)(a->slip*1000),
+                (unsigned)(a->wheel[0].hit+a->wheel[1].hit+a->wheel[2].hit+a->wheel[3].hit));
 #endif
         float side=copysignf(1,a->lane);
         Node center=sample(a->s,0);

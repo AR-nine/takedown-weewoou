@@ -4,7 +4,7 @@
 enum { MASS=0, TURN_HEIGHT=11, DRAG=17, ACCEL=20, BRAKES, COAST, BOOST_MPH,
        TORQUE=26, PEAK, FALL, IDLE, MAXIMUM, DOWN, UP, FIRST=35, FINAL=41,
        KICK, DURATION, ANGLE_MIN, ANGLE_MAX, V_MIN, V_MAX, RESPONSE,
-       STEER_DRAG, SLIDE_MAX, SLIDE_MIN, DRIFT_SPEED=56 };
+       STEER_DRAG, SLIDE_MAX, SLIDE_MIN, DRIFT_SPEED=56, MAX_DRIFT_ANGLE=58 };
 #define RADIANS .10471975803375244f
 #define MPH 2.236936330795288f /* float at 0x0038994C */
 /* Deterministic part of sub_00121560. Engine speeds are rad/s. */
@@ -80,8 +80,7 @@ static float steering_deg(const float *v,float speed,float request,float *histor
 
 /* sub_0011ECF0 0x0011F593..0x0011F638. Inputs at ESP+10 (absolute
    direction dot product), EBX+13D0, XMM1, EBX+1404 and EBX+1414.
-   Requires the original drift state and body orientation. Keep isolated
-   until those inputs are available. */
+   The caller adapts the current lane frame to the two vector operands. */
 static inline float slide_target(const float *v,float dot_abs,float scale,float input,
                                  float pedal,float pressure){
     float slide=(input-dot_abs/scale)*(v[SLIDE_MAX]-v[SLIDE_MIN]);
@@ -91,6 +90,16 @@ static inline float slide_target(const float *v,float dot_abs,float scale,float 
     if(v[SLIDE_MIN]>slide)slide=v[SLIDE_MIN];
     if(slide>v[SLIDE_MAX])slide=v[SLIDE_MAX];
     return slide;
+}
+
+/* sub_00124080, 0x00124140..162 and 0x0012420A..0x00124242.
+   Lower length stop (0x003B1730), normal timestep branch. Height
+   differences cancel the fixed mount height. No special +210 override. */
+static float strut_motion(float length,float rest,float previous,float dt,float *speed){
+    float stop=rest*.25f;
+    if(length<stop)length=stop;
+    *speed=(previous-length)/dt;
+    return length-rest;
 }
 
 /* sub_00124080 0x00124288..0x001242B4, after the transform call.
@@ -112,36 +121,42 @@ static void suspension(Car *a,const Vehicle *car,float dt){
         V m=car->mount[i];
         V p={n.center.x+m.x*n.z+m.z*n.x,n.center.y,n.center.z-m.x*n.x+m.z*n.z};
         float y=sample(a->s+m.z,a->lane+m.x).center.y;
-        displacement[i]=ground(p,y)-n.center.y;
+        a->wheel[i]=road_hit(p,y);
+        displacement[i]=a->wheel[i].height-n.center.y;
     }
-    /* Independent left/right wheel impulses, one paired operation per axle. */
-    for(unsigned i=0;i<4;i+=2){
-        unsigned k=i?5:1;
-        float mass=.5f*v[MASS]*(i?front:rear)/wheelbase;
-        float denom=mass+dt*v[k+3],step=dt*v[k+2];
-        float l=limit(displacement[i]-a->travel[i],-v[k+1],v[k+1]);
-        float r=limit(displacement[i+1]-a->travel[i+1],-v[k+1],v[k+1]);
-#ifdef ESPRESSO
-        float pair,tmp;
-        __asm__(".machine push\n\t.machine gekko\n\t"
-                "ps_merge00 %0,%2,%3\n\tps_merge00 %1,%4,%5\n\t"
-                "ps_muls0 %0,%0,%6\n\tps_muls0 %1,%1,%7\n\t"
-                "ps_add %0,%0,%1\n\tps_merge11 %1,%0,%0\n\t.machine pop"
-                : "=&f"(pair),"=&f"(tmp)
-                : "f"(l),"f"(r),"f"(a->vertical[i]),"f"(a->vertical[i+1]),"f"(step),"f"(mass));
-        a->vertical[i]=pair/denom;a->vertical[i+1]=tmp/denom;
-#else
-        a->vertical[i]=(mass*a->vertical[i]+step*l)/denom;
-        a->vertical[i+1]=(mass*a->vertical[i+1]+step*r)/denom;
-#endif
+    /* Keep the existing mass and damping denominator. In increment form,
+       (mass + dt*damping)*deltaV = dt*force. The scalar force is the
+       sub_00124080 block, not a replacement for its rigid-body solver. */
+    for(unsigned i=0;i<4;i++){
+        unsigned k=i<2?1:5;
+        float mass=.5f*v[MASS]*(i<2?rear:front)/wheelbase;
+        float rest=v[k+1],rate;
+        float length=rest+a->travel[i]-displacement[i];
+        float previous=a->touching[i]?a->lastLength[i]:fmaxf(length,rest*.25f);
+        a->touching[i]=a->wheel[i].hit;
+        float extension=strut_motion(length,rest,previous,dt,&rate);
+        a->lastLength[i]=fmaxf(length,rest*.25f);
+        float force=strut_force(extension,rate,v[k+2],v[k+3]);
+        a->vertical[i]+=dt*force/(mass+dt*v[k+3]);
         a->travel[i]+=a->vertical[i]*dt;
-        a->travel[i+1]+=a->vertical[i+1]*dt;
     }
     float *z=a->travel;
     a->ride=(z[0]+z[1]+z[2]+z[3])*.25f;
     a->pitch=atan2f((z[2]+z[3]-z[0]-z[1])*.5f,wheelbase);
     float track=fabsf(car->mount[0].x-car->mount[1].x);
     a->roll=atan2f((z[0]+z[2]-z[1]-z[3])*.5f,track);
+}
+/* sub_00134710, +1A0 -> +13D0, degree constant at 0x003A1248.
+   sub_0011F54C takes abs(dot(direction,body axis)). Express both in
+   the same lane basis as orient(). This adapter lacks Xbox body state.
+   sub_00118410 reads the two independent inputs at +9C and +A0. */
+static float lane_slide(const Car *a,const float *v,Pad p){
+    float length=hypotf(a->dx,a->speed);
+    float scale=(float)cos((double)(v[MAX_DRIFT_ANGLE]*.01745329238474369f));
+    if(length==0||scale==0)return 0;
+    float lateral=a->dx/length,forward=a->speed/length;
+    float projection=lateral*cosf(a->steer)-forward*sinf(a->steer);
+    return slide_target(v,fabsf(projection),scale,1.f,p.brake,p.pressure);
 }
 void dynamics(Car *a,const Vehicle *car,Pad p,float dt,bool aftertouch,bool nearby){
     const float *v=car->tune.v;
@@ -161,7 +176,7 @@ void dynamics(Car *a,const Vehicle *car,Pad p,float dt,bool aftertouch,bool near
         /* The scene loader mirrors X, so invert the signed wheel angle. */
         a->steer=-steering_deg(v,speed,p.x,&a->stick)*(PI/180);
         bool drift=p.brake>0&&speed*MPH>=v[DRIFT_SPEED];
-        a->slip+=(limit(drift?fabsf(p.x)*v[SLIDE_MAX]:0,0,1)-a->slip)*limit(dt/v[RESPONSE],0,1);
+        a->slip+=(limit(drift?lane_slide(a,v,p):0,0,1)-a->slip)*limit(dt/v[RESPONSE],0,1);
         a->dx+=(speed*sinf(a->steer)-a->dx)*limit(dt*(1-a->slip)/v[RESPONSE],0,1);
         a->boost=limit(a->boost+dt*(boost?-1/fmaxf(dt,v[DURATION]):a->slip),0,1);
     }else{
@@ -173,5 +188,6 @@ void dynamics(Car *a,const Vehicle *car,Pad p,float dt,bool aftertouch,bool near
     a->s=wrap(a->s+dt*a->speed);
     a->spin=remainderf(a->spin+dt*speed/car->radius,2*PI);
     if(nearby)suspension(a,car,dt);
+    else memset(a->touching,0,sizeof a->touching);
     if(a->invulnerable)a->invulnerable--;
 }

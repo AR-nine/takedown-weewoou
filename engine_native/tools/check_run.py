@@ -69,6 +69,7 @@ def check(path):
             "expected one rear draw per two solo TV frames")
     if events("native_inputs"):
         samples = events("native_vehicle")
+        require(any(r.get("wheel_hits") == "4" for r in samples), "no four-wheel mesh sample")
         require(any(int(r["boost"]) for r in samples), "missing boost")
         require(any(int(r["slip_milli"]) > 0 for r in samples), "missing slip")
     profiles = events("native_profile")

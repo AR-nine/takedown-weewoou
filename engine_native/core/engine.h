@@ -67,6 +67,9 @@ typedef enum { INTRO,MENU,GARAGE,ROUTE,RACE,IMPACT,PAUSE,RESULTS } Mode;
 typedef struct {
     float s,lane,dx,speed,boost,roll,ride,spring,damage,spin,slip;
     float omega,shift,upHold,downHold,steer,stick,pitch,vertical[4],travel[4],kick;
+    struct WheelHit { V normal; float height; bool hit; } wheel[4];
+    float lastLength[4];
+    bool touching[4];
     float crushX,crushZ;
     unsigned seed[2];
     int gear,invulnerable;
@@ -81,11 +84,12 @@ typedef struct {
     Car cars[CAR_COUNT];
     Debris debris[40];
 } State;
-typedef struct { bool ok,accept,pause,back,change,boost,look; float x,gas,brake; } Pad;
+typedef struct { bool ok,accept,pause,back,change,boost,look; float x,gas,brake,pressure; } Pad;
 extern atomic_bool musicHeld;
 bool contact(const Vehicle *,const Car *,const Vehicle *,const Car *);
 bool prepare_contacts(void);
 void free_contacts(void);
+struct WheelHit road_hit(V at,float expected);
 float ground(V at,float expected);
 float barrier(Node n,float side,float height);
 void dynamics(Car *,const Vehicle *,Pad,float,bool,bool);
