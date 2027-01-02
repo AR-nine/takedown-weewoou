@@ -1,6 +1,78 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 82dab18). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 4dffc7d). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## Second wave of native paths
+
+Cemu run 9033 passed all 21,511 checks in the 16 local contract suites.
+The graphics and PCM tests each held back 512 MiB of MEM2. Both WUHB
+packages embedded the matching RPX and passed all 25 section CRCs.
+Top-10 is off in both. Only the LAN package contains the diagnostic
+driver and its permanent manual takeover for the current launch.
+
+The secondary rigid draw at 000327F0 joins the direct submission table.
+A clean device can use the compact native packet. The runtime still
+processes NV2A state, fallback draws and guest-recorded lists.
+The HAL handles eligible projected effects directly in the arena and
+uses the existing Kelvin GPU lighting path for rigid reflective surfaces
+with an identity palette. Only the final HUD composite and eligible
+inline batches use the accelerated UI paths. Neither the entire HUD nor
+all lighting, lens flare, skidmark and shadow passes bypass the guest.
+
+The native damage-pivot pair 001295B0 and 000116E0 and the reward
+and Boost pair 00192D20 and 0017A530 have eight comparison cases each.
+Full deformation, detached-body dynamics, Boost spending, tyre grip and
+slipstream remain outside these hooks. The specializer checks that CMake
+selects every patched compilation unit before building.
+
+For two players, connect the GamePad and a second controller on KPAD
+channel zero. The GamePad supplies the first logical controller. The
+second uses a Pro Controller, Classic Controller or supported remote.
+Choose the game's horizontal split mode. With recognized complementary
+viewports, TV shows player one and DRC shows player two. This scales
+two portions of the same resolved image to the displays. It does not
+render two independent full-resolution scenes. The Cemu contracts
+simulate the bands, USB attachment and rumble reports. Visual two-player
+play, physical rumble and full World Tour save recovery still need
+hardware testing.
+
+For run 9033 on the local Cemu 2.6 Vulkan profile, the LAN pilot
+entered the standard race on `crash1.rws`. The intervals below use
+`tools/check_geometry.py LOG --mode final --dual --frustum --resume --wave2`.
+They start 300 frames into the race and classify heartbeat windows by
+impact emitter activity. They do not represent separate game modes.
+
+| Phase | Frames | FPS | Guest ms | NV2A ms | GX2 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Driving | 174 | 8.52 | 38.12 | 61.12 | 33.44 |
+| Impact | 1,093 | 6.75 | 80.16 | 58.68 | 25.02 |
+| After impact | 137 | 9.64 | 46.45 | 46.47 | 26.30 |
+
+The entire measured race averaged 7.62 FPS across 1,701 presentations.
+NV2A accepted 276,926,509 commands with zero rejections. The last
+direct submission sample reported 1,753,088 draws. Render errors,
+dropped frames, AX underruns and late SSL refills were zero. The active
+music rate was 1.000x across 12 nonempty intervals, totaling 38.9 s.
+Pauses during the crash camera reduce the wall-clock playback rate.
+
+Driving and impact FPS were lower than run 9016. The post-impact
+window was faster. Different collisions and traffic limit comparison.
+The targets of 25 ms of guest work and 8 ms of GX2 work remain open.
+No hardware FPS, SD speedup, ten-race endurance, separate Crash or
+Road Rage run is inferred from this test.
+
+A longer run with the same LAN binary (9034) reached 6,025 presentations
+and 392,114,953 accepted commands. It averaged 8.27 FPS from the first
+race heartbeat. Driving, impact and post-impact intervals measured 8.79,
+7.41 and 10.85 FPS. The final direct draw sample was 2,637,824.
+The stricter `python tools/check_ssl.py LOG --tempo` check counted
+3,758,208 AX frames (78.3 seconds) in 18 active windows with no PCM
+drains. No late SSL refills, AX underruns or render errors were reported.
+
+Local WUHB SHA-256 identifiers for this build
+
+- Standard `82277f901d4b4ec85746778e437e5fcd8f275cc76b526e814e62c6c9892cb7ac`
+- LAN `65e8743213139e4699418718a05dae9885b491018ee6219c603ab0cc7e02adc4`
 
 ## TV and GamePad
 
