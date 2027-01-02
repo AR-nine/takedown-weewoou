@@ -5,8 +5,18 @@ TD_NATIVE_ENTRY(0010ABC0){
     unsigned frame=esp;
     g_ebp=g_seh_ebp=frame;
     esp=(frame&~15u)-16;
-    RecompXmm b=XMM_MEM(eax+0x150);
-    RecompXmm gap=td_vec_SUB(XMM_MEM(eax+0x60),b);
+    /* Contact transforms occupy a single pair record. Validate both
+     * translations together before issuing the paired distance test. */
+    const uint8_t *pair=xr_vector_span(_xr_cpu,eax+0x60,0x100,XR_ACCESS_READ);
+    RecompXmm left,right;
+    if(pair){
+        memcpy(&left,pair,16);
+        memcpy(&right,pair+0xf0,16);
+    }else{
+        right=XMM_MEM(eax+0x150);
+        left=XMM_MEM(eax+0x60);
+    }
+    RecompXmm gap=td_vec_SUB(left,right);
     RecompXmm sq=td_dot_product_lanes(gap,gap);
     xmm1=XMM_SHUFFLE(sq,sq,0x39);
     xmm2=XMM_SHUFFLE(xmm1,xmm1,0x39);
