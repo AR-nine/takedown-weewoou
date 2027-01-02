@@ -1,6 +1,54 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 1743cfe). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 4023f21). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## Native renderer and two-screen validation
+
+The port checks all four material stages together and forwards mesh
+arguments in one validated stack window. The runtime can process adjacent
+native records together. World and vehicle topology have separate caches.
+Reusing a resident mesh requires matching source bytes and dense indices.
+A hit avoids building another 32-byte vertex stream. Both screens share
+immutable geometry until the frame fence. Unsupported draws still have
+the checked fallback.
+
+Use the visible LAN race log and the reports from the same build.
+
+```powershell
+python tools/report_routes.py race.log
+python tools/check_release.py reports race.log --latte --native
+```
+
+The native check requires measured increases in early cache hits, index
+reuse and CPU1 snapshots during the race. The Latte check samples the
+alternating rear view. Physical controller coverage is separate.
+
+### Cemu 2.6 results for run 9814
+
+| Metric | Previous 4,388-frame run | New 5,487-frame run |
+| --- | ---: | ---: |
+| Heartbeat FPS within the first 1,200 race frames | 7.22 | 7.47 |
+| Profiled frames within that window | 1,138 | 1,129 |
+| Vertex unpack, ms/frame | 41.70 | 29.30 |
+| Vertex submission, ms/frame | 27.39 | 30.51 |
+| NV2A, ms/frame | 87.92 | 79.42 |
+| GX2, ms/frame | 32.02 | 33.44 |
+| Guest, ms/frame | 39.27 | 41.17 |
+
+These counters overlap. Collision timing varied across runs. Another
+baseline run reached 6.78 FPS. New impact intervals averaged 7.51 FPS
+over 1,227 frames. Race sample deltas included 81,879 early resident
+hits, 819,729 remap hits and 1,435 CPU1 snapshots. There were 2,020,081
+tagged meshes and no legacy indexed meshes between flips 3480 and 5460.
+The ordered reader still handled 157,198 scalar draws. Console timings
+require a separate measurement.
+
+All 16 contract suites passed 22,572 checks, including the 512 MiB MEM2
+reservation and forced RGBA8 tests. The runtime suite passed separately
+after correcting the expected totals for eight additional 32-byte
+submissions (42 accepted buffers, 762 methods). The visible Cemu run
+recorded 296,219,036 accepted NV2A methods, zero rejections, zero render
+errors, zero dropped frames and zero AX underruns.
 
 ## Two controllers
 
