@@ -1,12 +1,25 @@
 /* Each grid cell links signed byte indices into a list of 144-byte
  * bounds and draw records. Replay the paired plane test inside this
  * kernel. The state setup and draw calls have external side effects. */
-#ifdef TD_VISIBILITY_RECORD
+#if defined(TD_VISIBILITY_RECORD) || defined(TD_SECTOR_RECORD)
 #define TD_VIS_EDGE(va,fn) TD_EDGE(0,RECOMP_ABI_CALL(va,fn))
-static void record_001AD5E0(TdTape *tape) {
+#define TD_VIS_TEST() record_001B23F0(tape)
+#define TD_VIS_BODY(id) static void record_##id(TdTape *tape)
+#define TD_VIS_DRAW() TD_EDGE(0,td_renderer_mesh())
 #else
+extern void td_renderer_mesh(void);
 #define TD_VIS_EDGE(va,fn) RECOMP_ABI_CALL(va,fn)
-static void fast_001AD5E0(void) {
+#define TD_VIS_TEST() fast_001B23F0()
+#define TD_VIS_BODY(id) static void fast_##id(void)
+#define TD_VIS_DRAW() td_renderer_mesh()
+#endif
+
+#ifdef TD_MAIN_SECTOR
+TD_VIS_BODY(001AD510) {
+    enum { heads=0x12d, streams=0x7c, test_ret=0x1ad569, state_ret=0x1ad59f, draw_ret=0x1ad5bb };
+#else
+TD_VIS_BODY(001AD5E0) {
+    enum { heads=0x180, streams=0xc4, test_ret=0x1ad63c, state_ret=0x1ad672, draw_ret=0x1ad68e };
 #endif
     XR_RECOMP_CONTEXT();
     uint32_t saved_frame = g_seh_ebp;
@@ -17,7 +30,7 @@ static void fast_001AD5E0(void) {
     const uint32_t scene = MEM_READ32(g_esp+12);
     g_ecx = MEM_READ32(scene+0x1c4);
     g_eax = row*169u+g_edx;
-    SET_LO8(g_eax,MEM_READ8(g_ecx+0x180+g_eax));
+    SET_LO8(g_eax,MEM_READ8(g_ecx+heads+g_eax));
     SET_LO8(g_ebx,0);
 
     /* A negative head skips even the two additional stack saves.
@@ -28,19 +41,15 @@ static void fast_001AD5E0(void) {
         do {
             const unsigned index = LO8(g_eax);
             g_edx = MEM_READ32(g_esp+24);
-            g_eax = MEM_READ32(scene+0xc4+4*g_edx);
+            g_eax = MEM_READ32(scene+streams+4*g_edx);
             g_ecx = MEM_READ32(g_eax+0x5c);
             SET_LO8(g_eax,MEM_READ8(g_esp+32));
             g_edi = g_ecx+144u*index;
             if (!LO8(g_eax)) {
                 PUSH32(g_esp,g_edi);
                 PUSH32(g_esp,0x4d67f0);
-                PUSH32(g_esp,0x001ad63c);
-#ifdef TD_VISIBILITY_RECORD
-                record_001B23F0(tape);
-#else
-                fast_001B23F0();
-#endif
+                PUSH32(g_esp,test_ret);
+                TD_VIS_TEST();
                 g_esp += 8;
             }
 
@@ -55,8 +64,12 @@ static void fast_001AD5E0(void) {
                     g_edx = MEM_READ32(g_ecx+8);
                     g_esi = g_edx+40u*(uint32_t)slot;
                     g_eax = 0x549e50;
-                    PUSH32(g_esp,0x001ad672);
+                    PUSH32(g_esp,state_ret);
+#ifdef TD_MAIN_SECTOR
+                    TD_VIS_EDGE(0x000393C0u,sub_000393C0);
+#else
                     TD_VIS_EDGE(0x0003A3C0u,sub_0003A3C0);
+#endif
                     SET_LO8(g_ebx,1);
                 }
                 g_eax = MEM_READ32(g_edi+0x88);
@@ -65,8 +78,8 @@ static void fast_001AD5E0(void) {
                 PUSH32(g_esp,g_eax);
                 PUSH32(g_esp,g_ecx);
                 PUSH32(g_esp,g_edx);
-                PUSH32(g_esp,0x001ad68e);
-                TD_VIS_EDGE(0x001D7D10u,sub_001D7D10);
+                PUSH32(g_esp,draw_ret);
+                TD_VIS_DRAW();
                 g_esp += 12;
             }
             /* The draw may change the list. Follow its link afterwards. */
@@ -80,3 +93,6 @@ static void fast_001AD5E0(void) {
     g_esp += 20;
 }
 #undef TD_VIS_EDGE
+#undef TD_VIS_TEST
+#undef TD_VIS_DRAW
+#undef TD_VIS_BODY

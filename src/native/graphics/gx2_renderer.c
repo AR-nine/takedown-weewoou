@@ -69,7 +69,9 @@ extern void sub_00350000(void);
 extern bool td_indexed_ready(CPUContext *);
 bool xr_port_native_draws(void) {return true;}
 
-void sub_001D7D10(void) {
+/* Enter from the native sector walk or a legacy caller. Keep the
+ * synthetic stack shape so the device fallback can inspect its caller. */
+void td_renderer_mesh(void) {
     XR_RECOMP_CONTEXT();
     PUSH32(g_esp,0x001d7d15u);
     RECOMP_ABI_CALL(0x001d7040u,sub_001D7040);
@@ -87,6 +89,7 @@ void sub_001D7D10(void) {
     }
     g_esp+=4;
 }
+void sub_001D7D10(void) { td_renderer_mesh(); }
 #endif
 
 /* Source, destination and saved registers have passed the alias checks

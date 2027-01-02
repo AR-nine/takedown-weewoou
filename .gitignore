@@ -93,3 +93,4 @@ wiiu_cache/
 !/src/native/audio/td_impact.h
 !/src/native/frame_pipeline.h
 !/tools/check_frame.py
+!/src/native/graphics/td_sector.h

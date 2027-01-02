@@ -151,7 +151,7 @@ static bool td_compare(unsigned va,unsigned sample,TdRun record,TdRun reference)
         if (t->pos!=t->size || memcmp(&end,&t->after,sizeof end)) result=3;
     }
     td_state(c,&t->after,true);
-    bool parent=va==0x0003fa20u||va==0x001ad5e0u;
+    bool parent=va==0x0003fa20u||va==0x001ad5e0u||va==0x001ad510u;
     /* Do not count an empty visibility list or skipped cubemap. */
     if(parent&&!result&&!t->full&&t->math_calls<(va==0x0003fa20u?6u:1u))return false;
     if (parent || sample==1 || sample==8 || result || t->full)

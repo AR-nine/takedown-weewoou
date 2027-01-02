@@ -22,10 +22,11 @@ MATH = {"001A9170": "native/traffic/td_avoidance", "0002C0D0": "native/traffic/t
         "00013CA0": "native/physics/td_transform", "001B2230": "native/physics/td_ray", "001B24A0": "native/physics/td_nearest",
         "000116A0": "native/td_copy", "00013C60": "native/td_dot", "000340E0": "native/td_lerp",
         "001D7040": "td_draw_state", "00011640": "td_normalize", "001B0FE0": "td_face_normal",
-        "001AD5E0": "td_visibility", "001B0F00": "td_point", "001B1050": "td_triangle", "001B23F0": "td_planes",
+        "001AD510": "native/graphics/td_sector", "001AD5E0": "td_visibility", "001B0F00": "td_point", "001B1050": "td_triangle", "001B23F0": "td_planes",
         "001CF153": "td_matrix", "001B2940": "td_grid"}
 
 AUDITED = {
+    "001AD510": "5d55de6294eb347d1b708c2ace4aeffc2278b259675e3678fa3d5f939ba4758f",
     "001A9170": "758c76826108e6db05f214a21a3f09ed9dc92c21159bde24c66a5d227a7f9d07",
     "0002C0D0": "62a470c6c2f95fbfa84fd936030828649cd55c554cebdf29fd7fc8231485d043",
     "00114270": "51eebd0b5e7e6e1dbaa9c5e2f7fd017425ea9c9c33fb7edf9639856a6c187841",
@@ -78,7 +79,7 @@ CHUNKS = {
             "00011570": 0, "00031330": 2,
             "00013CA0": 0, "001B2230": 16, "001B24A0": 16,
             "000116A0": 0, "00013C60": 0, "000340E0": 2,
-            "001D7040": 19, "00011640": 0, "001CF153": 18, "001AD5E0": 15}.get(va, 16) for va in MATH},
+            "001D7040": 19, "00011640": 0, "001CF153": 18, "001AD510": 15, "001AD5E0": 15}.get(va, 16) for va in MATH},
     **{va: 89 for va in WMA},
     "0003A840": 2, "00044170": 3, "001C7710": 17,
     "00034130": 2, "000367C0": 2, "001ADA40": 15,
@@ -248,7 +249,7 @@ def specialize(body, audit=False, reference=False, traffic=False):
     # calls (especially draw submissions) must still run exactly once.
     child = ("00011640" if "loc_001B0FE0:" in body else
              "001CF153" if "loc_0003FA20:" in body else
-             "001B23F0" if "loc_001AD5E0:" in body else None)
+             "001B23F0" if "loc_001AD5E0:" in body or "loc_001AD510:" in body else None)
     def edge(m):
         call = m[0]
         if not audit and "loc_00034130:" in body:
