@@ -29,7 +29,12 @@ it under `sd:/wiiu/apps/` for Aroma. The Windows helper
 `send-wiiu-native.cmd` uses devkitPro Wiiload and targets **the console**
 at 10.10.10.119. It sends the LAN package by default. Pass `--release` to
 select manual control. Append `--check` to either command to check local files
-without connecting. To change the network addresses edit the helper and
+without connecting. The sender keeps its window open and writes Wiiload output
+and the exit code to `send-wiiu-native.log` beside the selected package when
+writable. Use `--no-pause` for automation. A detached copy of the script also
+checks `%USERPROFILE%\Documents\bur3\build-native`. A ping response does not
+confirm that the Aroma plugin accepts TCP connections on port 4299.
+To change the network addresses edit the helper and
 `core/log.c` respectively. Wiiload only transfers the application.
 
 ## Data and coverage
