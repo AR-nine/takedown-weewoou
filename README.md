@@ -1,6 +1,65 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with da677e2). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 06d38b7). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## Validation on Cemu 2.6
+
+Run 9227 passed 21,684 checks across 16 suites. Both packages passed
+25 RPX section checks each. The adapter suite held 512 MiB of MEM2.
+The stop fixture exercises handle 0068. After 50 ms the blocking stop
+path rechecks a single voice, its mapping, object flags and zero state
+before clearing the pending bit. It leaves active or reassigned voices
+alone. This requires the matching core and port.
+
+In the LAN drive with Top-10 off, presentation reached 5,040 with
+210,490,175 NV2A methods accepted, zero rejects, render errors, dropped
+frames or AX underruns. No td_stop_wait or apu_stop_wait was logged.
+The stop condition itself was exercised by the synthetic fixture. Radio
+resumed after the impact camera. All 12 rear probes included sky in the
+frustum, six before and six after the first point draw.
+
+The race averaged 9.49 FPS between sampled heartbeats, including the
+start. The table groups intervals after the first 300 race frames by
+emitter activity. Timings are milliseconds per frame in Cemu, with
+Top-10 disabled. Timing categories overlap. Retest on Espresso before
+drawing hardware conclusions.
+
+| Phase | Frames | FPS | Guest CPU | NV2A | Unpack | Submit | GX2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Drive | 330 | 8.82 | 40.42 | 56.15 | 23.74 | 15.90 | 17.18 |
+| Emitter active | 554 | 9.02 | 54.42 | 46.67 | 17.56 | 15.36 | 11.09 |
+| After | 201 | 8.61 | 53.83 | 45.90 | 18.24 | 13.82 | 14.86 |
+
+Run 9225 enabled Top-10 for profiling only. Across 1,003 race frames in complete
+windows the two GPU submission and synchronization sites 00351A30 and
+00351BD0 reported 58.07 ms per frame together. That includes waiting and
+overlaps NV2A work. The contact comparator 00110AD0 appeared 2,784,025
+times. Nine sort call sites now dispatch that target directly and retain
+indirect dispatch for other callbacks. Use the following commands on
+separate local logs for profile and release-policy checks.
+
+```sh
+python tools/race_profile.py profile.log --frames 1000
+python tools/race_profile.py profile.log --after-impact --frames 200
+python tools/check_geometry.py lan.log --mode final --dual --frustum --sky --resume --wave2 --stop-progress
+```
+
+The following native entries each passed eight synthetic comparisons
+against the local translation, including registers and guest scratch.
+
+| Entry | Operation |
+| --- | --- |
+| 00011610, 000115C0 | Scale force and contact vectors, including overlapping outputs |
+| 000FF160 | Normalize directions and evaluate their angle |
+| 00108F90, 00109040 | Transpose and multiply contact bases |
+| 001A6860 | Advance a directional traffic cursor |
+| 001A6610, 001A4150 | Check route bounds and directional eligibility |
+| 00110AD0 | Compare contact entries including unordered inputs |
+
+These kernels cover portions of the vehicle, contact and route updates.
+The full simulation and AI still use generated code. Sector, vehicle and
+inline paths share compact native packets with the runtime. Device state
+changes and unsupported draws still use NV2A.
 
 ## Rear sky and race profiling
 
@@ -516,8 +575,18 @@ APU reported four late SSL refills.
 ## Current controller behavior
 
 - `takedown_weewoou.wuhb` uses physical controllers only.
-- `takedown_lan.wuhb` starts an unattended diagnostic drive. Leave the pads neutral when launching. Any button or either stick beyond a radial 10% dead zone on the GamePad or any of four Pro channels cancels automation on the next input scan for the rest of the process. Restart the app to rearm. The LAN receiver shows `td_pilot manual=1` on takeover.
+- `takedown_lan.wuhb` starts an unattended diagnostic drive. Leave the pads neutral when launching. The first active pad takes over for the rest of the run on a button press, stick motion beyond 10%, Classic trigger travel over 10% or sideways Remote tilt beyond the dead zone. The LAN driver excludes that remote from player two. Restart the app to rearm. The LAN receiver shows `td_pilot manual=1` on takeover.
 - The driver watches successful resource opens, uses Start for the driving tutorial and Start/A for intros and the default menu route, waits for the track and race audio, then applies throttle with two steering intervals per 640 presented frames. It assumes the tested saved profile and menu defaults. It cannot navigate arbitrary dialogs or guarantee a collision. Top-10 is off in both packages.
+
+| Controller | Steer | Gas / brake | Boost / rear view |
+| --- | --- | --- | --- |
+| Classic / Classic Pro | Left stick | R or ZR / L or ZL | A / X |
+| Remote with Nunchuk | Nunchuk stick | A / Z | B / C |
+| Remote sideways, D-pad left | Tilt | 2 / 1 | B / A |
+
+Use + to pause and the D-pad for menus. Classic also maps the right stick,
+face buttons and minus. Synthetic KPAD tests verify mappings and takeover.
+Physical pairing and two-player control need a hardware test.
 
 ## Collision point expansion and race playback
 
