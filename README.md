@@ -1,21 +1,73 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 6142cf1). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 1743cfe). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Two controllers
 
-Pair the remote with the Wii U first. Press a button on the intended first
-controller before using the other one. With the GamePad active, the other
-slot can use any of the four KPAD channels. Supported options include
-Classic / Classic Pro, Nunchuk, horizontal Wii Remote and Wii U Pro
-Controller. Physical input cancels the LAN pilot for the rest of the run.
-The release package uses manual input from boot.
+Pair the remote with Wii U. With GamePad connected it remains
+player one, and a Classic / Classic Pro, Nunchuk, sideways Wii Remote or
+Pro Controller on any KPAD channel can use XID 1. In single view the remote
+also drives player one after 350 ms without GamePad input. Two-view mode
+keeps the latches independent. Physical input permanently cancels the LAN
+pilot for that run. The release package has manual control from boot.
 
 Check a single boot log for `xid_sources` with a nonzero `kpad_mask`,
 `xid_connected hc=1` and `xid_input hc=1`. These show the physical
 source, USB attachment and a guest transfer in that order. A neutral
 report still counts. Verify independent input in the two-player menu
 on hardware. USB attachment alone does not force a split view.
+
+## Reproducing a two-screen timing run
+
+Use a normal visible Cemu session and the LAN build. Wait for a race,
+a collision and resumption of the radio. Keep the per-run log separate
+from hardware measurements. From the port directory run
+
+```powershell
+python tools/report_routes.py race.log
+python tools/race_profile.py race.log --phases-only --impact-only
+python tools/check_release.py reports race.log
+```
+
+Supply the actual reports directory and race log paths. A profiling build uses
+`--impact-only` without `--phases-only`. The timing window begins after
+the first point draw and ends at the camera-exit event. The frame checker
+instead groups heartbeat intervals by the change in the effects counter.
+A spark by itself cannot establish an impact-camera transition.
+
+The hot-path updates cover prebound sector and vehicle streams, packed HUD
+records and signed ordering of collision endpoints. The short records still
+share DMA ordering with Kelvin state and exceptional draws. The native
+helpers cover parts of the contact, route and force calculations. Virtual
+callbacks, general physics, voice scheduling and unsupported rendering
+states still use the existing runtime. The direct SFX mixer has a linear
+unit-rate loop. Music cache policy is unchanged.
+
+### Cemu 2.6, 2 January 2027
+
+The visible LAN session (9729) reached 4,388 presentations, with
+192,188,092 accepted NV2A methods and zero rejections, render errors,
+dropped frames or AX underruns. TV output was 1280×720 and the rear
+camera was 854×480 with sky and vehicles. The rear image looked darker.
+The camera exited IMPACT TIME and radio playback advanced afterwards.
+H264DEC started six times. No video fallback was logged. Physical
+KPAD input was absent during this run.
+
+Across the first 1,200 race frames the heartbeat rate was 7.22 FPS
+versus 7.18 in session 9512. The first point draw occurred at different
+times, so this small difference is inconclusive. Over flips 3120–4380
+the route report measured Guest CPU 39.76 ms, NV2A 87.31 ms (vertex
+unpack 40.75 ms and submission 27.38 ms) and GX2 32.31 ms per frame.
+It counted 1,274,695 tagged meshes, zero legacy meshes and 74,602
+scalar draws. The native path still uses the ordered command reader.
+
+All 16 Cemu suites passed 22,379 checks (9731), including the 512 MiB
+MEM2 hold, RGBA8 chains and two signed endpoint functions with eight
+differential cases each. The additional `--latte` sampling check failed
+on 9729. The rear view was refreshed on odd frames while the 60-frame
+samples reported zero rear vertices. The earlier 9716 run covered the
+rear shader. The sampled result for 9729 remains unverified. Physical
+USB enumeration and Espresso timing require a new Wii U measurement.
 
 ## Which commands still use NV2A?
 
