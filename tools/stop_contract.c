@@ -97,6 +97,22 @@ int main(void) {
     td_stop_report();
     VERIFY(reports==1);
 
+    store(SP+28,4,0x20b5ea);
+    store(OBJECT+0x64,1,1);store(OBJECT+12,2,0x68);
+    store(MANAGER+0x84,4,0);store(MANAGER+0x88+4*0x68,4,OBJECT);
+    store(OBJECT+0x12,2,0x8101);
+    store(VP+128*0x68+0x54,4,0x200000);
+    VERIFY(poll_status(64,1));
+    xr_sleep_ns(60000000);
+    VERIFY(poll_status(64,1));
+    store(VP+128*0x68+0x54,4,0);
+    store(MANAGER+0x88+4*0x68,4,OBJECT+4);
+    VERIFY(poll_status(64,1));
+    store(MANAGER+0x88+4*0x68,4,OBJECT);
+    VERIFY(poll_status(63,1));
+    VERIFY(poll_status(2,0));
+    VERIFY(xr_ram_scalar_read(memory.ram+OBJECT+0x12,2)==0x101);
+
     if (WHBMountSdCard()) {
         char path[256];
         snprintf(path,sizeof path,"%s/td-stop-probe.txt",WHBGetSdCardMountPath());

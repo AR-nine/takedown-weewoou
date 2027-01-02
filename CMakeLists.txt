@@ -138,6 +138,8 @@ add_custom_target(packages DEPENDS takedown_weewoou_wuhb takedown_lan_wuhb)
 include(tools/pilot.cmake)
 target_include_directories(takedown_lan PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(takedown_lan PRIVATE src/td_pilot.c src/td_stop_probe.c)
+target_sources(takedown_weewoou PRIVATE src/td_stop_probe.c)
+target_link_options(takedown_weewoou PRIVATE -Wl,--wrap=sub_002FC090)
 target_link_options(takedown_lan PRIVATE -Wl,--wrap=xr_telemetry_heartbeat
     -Wl,--wrap=sub_002FC090)
 

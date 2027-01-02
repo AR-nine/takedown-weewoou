@@ -1,4 +1,4 @@
-/* LAN-only diagnostics for the blocking sound-buffer stop in 0020B590.
+/* Stop recovery and deferred LAN diagnostics for the blocking sound-buffer stop in 0020B590.
  * GetStatus runs inside DirectSound's critical section. Snapshot ordinary
  * RAM there and defer all logging to the existing heartbeat. */
 #include <stdatomic.h>
@@ -17,6 +17,7 @@ static struct {
     uint32_t thread, object, stack, polls;
     OSTime start;
     bool reported;
+    uint32_t handle;
 } stop_poll;
 
 /* Never go through the guest fault or MMIO paths for a diagnostic read.
@@ -50,9 +51,29 @@ void __wrap_sub_002FC090(void) {
         stop_poll.start = OSGetSystemTime();
         stop_poll.polls = 1;
         stop_poll.reported = false;
-    } else if (!stop_poll.reported && (++stop_poll.polls & 255u) == 0 && !pending.polls) {
+        stop_poll.handle = peek(m,d,12,2);
+    } else if ((++stop_poll.polls & 63u) == 0) {
         OSTime elapsed = OSGetSystemTime() - stop_poll.start;
-        if (elapsed > OSMillisecondsToTicks(100)) {
+        /* Only this blocking caller can retire the stale bit. The
+         * DirectSound lock serializes object ownership, not FE state.
+         * Leave grouped, busy, reallocated and active voices to the ISR. */
+        if (elapsed >= OSMillisecondsToTicks(50) && status==1 &&
+            peek(m,d,0x64,1)==1 && peek(m,d,0x12,2)==0x8101) {
+            uint32_t h=stop_poll.handle, manager=peek(m,d,8,4);
+            uint32_t vp=peek(m,0x300c28,0,4);
+            if (h<256 && h==peek(m,d,12,2) && peek(m,manager,0x84,4)==0 &&
+                peek(m,manager,0x88+4*h,4)==d && peek(m,vp,128*h+0x54,4)==0) {
+                uint8_t *flags=xr_ram_scalar_ptr(m,d+0x12,2,XR_ACCESS_WRITE);
+                uint8_t *out=xr_ram_scalar_ptr(m,sp+56,4,XR_ACCESS_WRITE);
+                if(flags && out && peek(m,vp,128*h+0x54,4)==0){
+                    xr_ram_scalar_write(flags,2,0x0101);
+                    xr_ram_scalar_write(out,4,0);
+                    stop_poll.polls=0;
+                }
+            }
+        }
+        if (stop_poll.polls && !stop_poll.reported && !pending.polls &&
+            elapsed > OSMillisecondsToTicks(100)) {
             /* d = *(interface + 4). 002F8644 processes the last member
              * of this object's group when SE2FE_IDLE_VOICE arrives. */
             uint32_t count = peek(m, d, 0x64, 1), manager = peek(m, d, 8, 4);
