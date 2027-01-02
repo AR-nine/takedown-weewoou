@@ -100,12 +100,15 @@ def packet_routes(path, minimum=1980):
           f"split={delta[9]} split_cube={delta[10]}")
 
 
-def contracts(folder, native=False):
+def contracts(folder, native=False, packets=False):
     with (folder / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     minimum = dict(MINIMUM)
     if native:
         minimum.update(xr_runtime_subset=2035, xr_connected_subset=902,
+                       td_indexed_contract=9352)
+    if packets:
+        minimum.update(xr_connected_subset=1130, xr_runtime_subset=2035,
                        td_indexed_contract=9352)
     checked = {}
     for row in rows:
@@ -118,6 +121,8 @@ def contracts(folder, native=False):
         log = (folder / (name + ".cemu.log")).read_text(errors="replace")
         if not log or re.search(r"Detected error in GPU command buffer|Exception 0x|access violation|coreinit\.exit\([1-9]", log, re.I):
             raise ValueError(f"empty or failed emulator log for {name}")
+        if packets and "coreinit.exit(0)" not in log:
+            raise ValueError(f"missing successful Cemu exit for {name}")
         checked[name] = count
     missing = MINIMUM.keys() - checked.keys()
     if missing:
@@ -149,6 +154,6 @@ if __name__ == "__main__":
         packet_routes(args.race)
     if args.native:
         native_geometry(args.race)
-    contracts(args.reports, args.native)
+    contracts(args.reports, args.native, args.packets)
     check(args.race, "final", dual=True, resume=True, frustum=True,
           wave2=True, sky=True, stop_progress=True, latte=args.latte)
