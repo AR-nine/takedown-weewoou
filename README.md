@@ -1,6 +1,55 @@
-# Takedown WeeWooU
+# Takedown Native for Wii U
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 783d25a). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+The `native-engine` branch contains a standalone C racing prototype. It runs
+a fixed 60 Hz simulation and draws two views directly in GX2. The original
+port remains on `main`. See the [native build and SD setup](engine_native/README.md)
+and [asset preparation guide](ASSETS.md). Supply your own extracted data.
+
+## Screenshots
+
+Cemu 2.6, native render targets, January 2, 2027. Open an image for its
+original resolution. The GamePad switches to a rear view during solo driving.
+
+| TV · 1920×1080 | GamePad · 854×480 |
+| --- | --- |
+| ![Drive menu on TV](docs/screenshots/tv_menu.png) | ![Drive menu on GamePad](docs/screenshots/gamepad_menu.png) |
+| ![Driving on C3](docs/screenshots/tv_race_1080p.png) | ![C3 rear view](docs/screenshots/gamepad_rear.png) |
+| ![Impact Time](docs/screenshots/tv_crash_1080p.png) | ![Rear camera during impact](docs/screenshots/gamepad_crash.png) |
+
+## Native driving test
+
+The C3 route uses 1,013 cross sections from `Gamedata.bgd` and 36 rendered
+sectors with 167 material textures. The engine loads 107 vehicle hulls and
+looks up 59 physics values per selectable car in the player's binary
+`Data/vdb.xml`. Four wheel probes follow the road. Collision impulses drive
+weighted body deformation and trigger an impact sound from the AWD bank.
+
+The [implementation notes and checks](engine_native/README.md) distinguish
+the recovered transmission calculations from the custom handling, traffic,
+collision response and camera. The original campaign, Crash 1 script and
+Takedown rules remain incomplete.
+
+### Cemu 2.6 verification
+
+The final visible Vulkan run on January 2, 2027 reached the finish after six
+impacts. It recorded 8,921 driving and impact frames, zero AX underruns and
+no GX2 fence waits, stalls or premature exits. These measurements describe
+Cemu on the test PC. The updated build still needs a hardware benchmark.
+
+| Mode | Frames | Mean FPS | Mean frame time |
+| --- | ---: | ---: | ---: |
+| Menu | 1,489 | 59.35 | 16.850 ms |
+| Garage | 101 | 60.34 | 16.573 ms |
+| Driving | 8,277 | 59.52 | 16.801 ms |
+| Impact | 644 | 58.07 | 17.221 ms |
+
+The in-app pixel probe returned zero for both targets in Cemu. The paired
+F12 captures above show the actual TV and GamePad output from that run.
+The timing checks and the visual check are independent.
+
+## Reference port
+
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 22f3bb3). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Native renderer and two-screen validation
 
@@ -22,6 +71,66 @@ python tools/check_release.py reports race.log --latte --native --packets
 The native check requires measured increases in early cache hits, index
 reuse and CPU1 snapshots during the race. The Latte check samples the
 alternating rear view. Physical controller coverage is separate.
+
+### Shared sector commands and native timings (Cemu 2.6, run 10027)
+
+The LAN pilot drove three runs on crash1.rws. The first two selection
+policies measured 5.75 and 5.90 FPS over the first 1200 race frames.
+The final policy keeps streams below 192 vertices in the shared frame
+arena. A larger eligible mesh is cached when it is first submitted.
+CPU1 records an indexed draw for reuse by the TV and rear cameras.
+Earlier runs, including 9914, are historical comparisons. Traffic and
+impact duration can vary. This is local emulator telemetry.
+
+| Measurement | 9914 | 10027 |
+| --- | ---: | ---: |
+| FPS within the first 1200 race frames | 6.27 | 6.34 |
+| Impact intervals, FPS | 6.48 | 5.73 |
+| Guest CPU, ms/frame | 62.23 | 50.21 |
+| NV2A, ms/frame | 84.34 | 95.27 |
+| Vertex unpack, ms/frame | 29.94 | 42.92 |
+| Vertex submission, ms/frame | 33.69 | 32.46 |
+| GX2, ms/frame | 38.72 | 36.83 |
+| Scalar methods over 1980 flips | 24,890,783 | 23,569,986 |
+| Tagged meshes over 1980 flips | 1,933,063 | 1,867,238 |
+
+The five CPU timers use samples inside the first 1200-frame window.
+Unpack and submission are included in NV2A. Impact FPS uses all
+emitter-active intervals after race frame 300. Race-wide texture
+preparation was 14.23 ms/frame, including 3.30 ms binding. The higher
+unpack cost and lower impact FPS remain open performance regressions.
+
+Run 10027 covered flips 3060–5100 with 1,922,182 tagged meshes, zero
+scalar draw completions and zero legacy indexed meshes. It reached
+5106 presentations and 302,710,011 accepted methods from launch.
+There were no rejected methods, render errors, drops, queue overflows
+or AX underruns. Both camera exits resumed the radio. Active playback
+samples reached 1.000x. TV was 1280x720 and the 854x480 rear view had
+sky and traffic. Physical controllers and console timing still need
+separate validation.
+
+Native material and draw wrappers retain ordered NV2A methods and
+fallback. Latte transforms eligible expanded particle vertices. Particle
+motion still runs on CPU. Scene traversal, physics, collisions and traffic
+use optimized portions of the existing native implementations. This
+release does not replace the entire simulation or the command processor.
+The five td_intervals counters are inclusive. Driver time includes
+work and synchronization, and overlaps rendering. Do not add these
+durations or interpret guest_wait_us as idle CPU time.
+
+The 16 visible Cemu suites passed 22,830 checks. The indexed suite
+reported zero mismatches across 9352 checks. Synthetic tests cover
+512 MiB pressure, repeated allocation, hotplug and XID rumble.
+The live race reported only hc=0. From the port directory run
+
+```powershell
+python tools/check_release.py reports race.log --native --latte --packets --resident
+python tools/check_packages.py ../build-td-port --published ../build-takedown
+```
+
+The second command verifies both published RPX and WUHB files against
+the local build, including section CRCs. Both ship with Top-10 disabled.
+Only the LAN build includes the pilot and manual takeover.
 
 ### Packet submissions on Cemu 2.6 (run 9914)
 

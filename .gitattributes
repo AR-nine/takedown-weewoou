@@ -1,1 +1,2 @@
 * text=auto eol=lf
+engine_native/send-wiiu-native.cmd text eol=crlf

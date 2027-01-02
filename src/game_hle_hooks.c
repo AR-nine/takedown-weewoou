@@ -771,6 +771,18 @@ static void fast_001B23F0(void);
 #ifdef TD_NATIVE_FIXTURE
 #include "td_fixtures.inc"
 #else
+#include "native/td_phase.h"
+static atomic_uint phase_us[5],phase_count;
+TdPhase td_phase_enter(unsigned slot){return (TdPhase){OSGetSystemTime(),slot};}
+void td_phase_leave(TdPhase *scope){
+    unsigned elapsed=OSTicksToMicroseconds(OSGetSystemTime()-scope->start);
+    atomic_fetch_add_explicit(phase_us+scope->slot,elapsed,memory_order_relaxed);
+    if(scope->slot==3&&atomic_fetch_add_explicit(&phase_count,1,memory_order_relaxed)%120==119){
+        unsigned t[5];
+        for(unsigned i=0;i<5;i++)t[i]=atomic_exchange_explicit(phase_us+i,0,memory_order_relaxed);
+        xr_telemetry_note("telemetry=td_intervals render_calls=120 guest_physics_us=%u guest_collision_us=%u guest_traffic_us=%u guest_render_us=%u guest_wait_us=%u",t[0],t[1],t[2],t[3],t[4]);
+    }
+}
 #include "td_kernels.inc"
 #undef TD_MATH_CHILD
 // Separate an impact pause from a user pause. Publish no guest pointers.

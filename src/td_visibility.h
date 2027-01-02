@@ -1,3 +1,4 @@
+#include "native/graphics/world_renderer.c"
 /* Each grid cell links signed byte indices into a list of 144-byte
  * bounds and draw records. Replay the paired plane test inside this
  * kernel. The state setup and draw calls have external side effects. */
@@ -94,10 +95,7 @@ TD_VIS_BODY(001AD5E0) {
                     g_ecx=MEM_READ32(g_edi+0x84);
                     g_edx=MEM_READ32(g_edi+0x80);
                 }
-                PUSH32(g_esp,g_eax);
-                PUSH32(g_esp,g_ecx);
-                PUSH32(g_esp,g_edx);
-                PUSH32(g_esp,draw_ret);
+                td_world_packet(_xr_cpu,draw_ret);
                 TD_VIS_DRAW();
                 g_esp += 12;
             }

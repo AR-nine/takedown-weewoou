@@ -37,9 +37,17 @@ void sub_001A6610(void){
         edx=(MEM_READ16(eax+4)+ecx)&65535;
         eax=MEM_READ32(esp+8);
         unsigned direction=eax;
-        PUSH32(esp,edx);PUSH32(esp,eax);
-        eax=0x6137e0;
-        PUSH32(esp,0x1a666b);
+        uint8_t *call=esp>=4108?xr_vector_span(_xr_cpu,esp-12,12,XR_ACCESS_WRITE):NULL;
+        if(call){
+            xr_ram_scalar_write(call+8,4,edx);
+            xr_ram_scalar_write(call+4,4,direction);
+            xr_ram_scalar_write(call,4,0x1a666b);
+            esp-=12;
+            eax=0x6137e0;
+        }else{
+            PUSH32(esp,edx);PUSH32(esp,eax);
+            eax=0x6137e0;PUSH32(esp,0x1a666b);
+        }
 #if XR_PROFILE_TOP10
         TD_NATIVE_CALL(001A4150);
 #else

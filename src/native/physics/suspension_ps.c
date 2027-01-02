@@ -16,8 +16,17 @@ void sub_000115C0(void){
     /* Keep the guest forward-copy semantics for partial overlap. */
     if(ecx>=4096 && ecx<=XR_KERNEL_DATA_BASE-16 && edx>=4096 &&
        edx<=XR_KERNEL_DATA_BASE-16 && (edx<=ecx || edx-ecx>=16)){
+        /* A partially overlapping forward move repeats the first lanes.
+         * Read those from the register before publishing the result. */
         if(edx!=ecx)XMM_STORE(edx,xmm1);
         ecx=xmm1.u[3];
+    }else if(ecx>=4096 && edx>ecx && edx<=XR_KERNEL_DATA_BASE-16 &&
+             edx-ecx<16 && !((edx-ecx)&3u)){
+        unsigned distance=(edx-ecx)/4;
+        RecompXmm copy=xmm1;
+        for(unsigned i=distance;i<4;i++)copy.u[i]=copy.u[i-distance];
+        XMM_STORE(edx,copy);
+        ecx=copy.u[3];
     }else{
         for(unsigned i=0;i<3;i++)MEM_WRITE32(edx+4*i,MEM_READ32(ecx+4*i));
         ecx=MEM_READ32(ecx+12);
