@@ -19,6 +19,14 @@ void sub_0010A9D0(void){
         for(unsigned pass=0;pass<2;pass++){
             unsigned pos=pass?body+0x70:basis;
             unsigned out=dst+0x30+pass*64;
+            const uint8_t *from=xr_vector_span(_xr_cpu,pos,64,XR_ACCESS_READ);
+            uint8_t *to=xr_vector_span(_xr_cpu,out,64,XR_ACCESS_WRITE);
+            if(from&&to&&(uintptr_t)to-(uintptr_t)from>=64&&
+               (uintptr_t)from-(uintptr_t)to>=64){
+                memcpy(&xmm0,from+48,16);
+                memcpy(to,from,64);
+                continue;
+            }
 #pragma GCC unroll 4
             for(unsigned j=0;j<4;j++){
                 xmm0=XMM_MEM(pos+j*16);
