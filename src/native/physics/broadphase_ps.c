@@ -21,3 +21,25 @@ TD_NATIVE_ENTRY(0010ABC0){
     }
     esp=frame+8;
 }
+
+/* Transpose the contact basis in place for 10A490. The three W lanes
+ * and the fourth row belong to the caller. Preserve all scratch rows. */
+void sub_00108F90(void){
+    XR_RECOMP_CONTEXT();
+    PUSH32(esp,g_ebp);
+    unsigned frame=esp;
+    g_ebp=g_seh_ebp=frame;
+    esp=(frame&~15u)-56;
+    PUSH32(esp,esi);PUSH32(esp,edi);
+    ecx=eax+16;edx=eax+32;
+    RecompXmm x=XMM_MEM(eax),y=XMM_MEM(ecx),z=XMM_MEM(edx);
+    XMM_STORE(esp+32,x);XMM_STORE(esp+48,y);XMM_STORE(esp+16,z);
+    RecompXmm xy=td_ps_interleave(0,x,y);
+    RecompXmm zz=td_ps_interleave(2,x,y);
+    XMM_STORE_LOW(eax,xy);
+    XMM_STORE_HIGH(ecx,xy);
+    XMM_STORE_LOW(edx,zz);
+    MEM_WRITEF(eax+8,z.f[0]);MEM_WRITEF(ecx+8,z.f[1]);
+    xmm0=XMM_SCALAR(y.f[2]);
+    esp=frame+8;
+}
