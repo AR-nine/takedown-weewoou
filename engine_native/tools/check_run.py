@@ -21,6 +21,23 @@ def check(path):
     for name, core in (("native_audio", "0"), ("native_loop", "1"), ("physics", "2")):
         require(any(r.get("core") == core for r in events(name)), f"{name} core")
     require(events("native_loop")[0]["pilot"] == "1" and not events("manual"), "auto-drive")
+    require(events("native_assets"), "asset report")
+    require(events("native_map"), "missing original road")
+    require(events("native_vdb") and events("native_surface"), "vehicle or route database")
+    vdb = events("native_vdb")[0]
+    surface = events("native_surface")[0]
+    require(int(vdb["tuned"]) == 67 and int(vdb["hulls"]) == 107 and
+            int(vdb["traffic"]) > 0 and int(surface["stations"]) == 1013 and
+            int(surface["links"]) > 0, "missing contact geometry")
+    require(any(int(row["weights"]) and int(row["impulse"]) > 0
+                for row in events("native_contact")), "missing weighted impact")
+    scene = events("native_map")[0]
+    require(scene["route"] == "1" and int(scene["materials"]) > 100 and
+            int(scene["playable"]) == 67 and int(scene["traffic"]) == 40 and
+            int(scene["sky"]) and int(scene["env"]), "incomplete C3 native scene")
+    require(not events("native_stall") and
+            all(r.get("recovered") == "1" for r in events("gx2_fence")) and
+            all(r["rc"] == "0" for r in events("native_exit")), "GPU fence or exit")
     a = events("native_assets")[0]
     require(all(int(a[k]) > 0 for k in ("crash1_rws", "bgd", "sectors", "samples", "hit")),
             "missing headers, scenery or effect sample")
@@ -35,8 +52,10 @@ def check(path):
             "need menu, garage, route, race, impact, return to race and results")
     require(int(states[-1]["crashes"]) > 0, "no impacts")
     views = events("native_view")
+    require(events("native_scan"), "missing output mode")
+    tv = {"7": "1920x1080", "4": "1280x720"}[events("native_scan")[0]["target"]]
     for mode in ("4", "5"):
-        for view, size in enumerate(("1280x720", "854x480")):
+        for view, size in enumerate((tv, "854x480")):
             require(any(r["mode"] == mode and r["view"] == str(view) and
                         r["size"] == size for r in views), f"target {size} in mode {mode}")
     if any(r["ok"] != "1" for r in views):
@@ -49,6 +68,7 @@ def check(path):
         frames, us = int(totals[mode]["frames"]), int(totals[mode]["us"])
         require(frames > 0 and us > 0, f"empty timing for {name}")
         print(f"{name}: {frames} frames, {frames*1e6/us:.2f} FPS, {us/frames/1000:.3f} ms")
+    require(sum(int(totals[m]["frames"]) for m in (4, 5)) >= 5000, "short run")
     require(int(profiles[-1]["ax_nonzero"]) > int(totals[3]["ax_nonzero"]), "silent race")
     print(f"Telemetry passed. Impacts {states[-1]['crashes']}, sectors {a['sectors']}")
 

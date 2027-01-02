@@ -2,15 +2,13 @@
 #include <coreinit/memdefaultheap.h>
 #include <gx2/displaylist.h>
 #include <gx2/display.h>
-/* Constrain WHB's draw target only. Never change the console's AV mode. */
-GX2TVScanMode __wrap_GX2GetSystemTVScanMode(void){return GX2_TV_SCAN_MODE_720P;}
 #include <gx2/state.h>
 #include <gx2/utils.h>
 #include <whb/gfx.h>
 #include <gfd.h>
 #include "xr_matrix_shaders.h"
 static WHBGfxShaderGroup group;
-HalGX2Texture white,asphalt,movie,shadow,smoke;
+HalGX2Texture white,movie,shadow,smoke;
 static uint32_t image[640*480] __attribute__((aligned(256)));
 static bool hasFrame;
 static void *memory(unsigned bytes){
@@ -78,7 +76,6 @@ static bool texture(HalGX2Texture *t,const void *p,unsigned w,unsigned h){
 bool graphics_init(void){
     uint32_t pixel=~0u;
     if(!shaders()||!texture(&white,&pixel,1,1))return false;
-    if(assets.texture&&!texture(&asphalt,assets.texture,assets.tw,assets.th))return false;
     if(assets.shadow&&!texture(&shadow,assets.shadow,128,128))return false;
     if(assets.smoke&&!texture(&smoke,assets.smoke,64,64))return false;
     return prepare();
@@ -125,8 +122,9 @@ bool present(const State *s){
 }
 void graphics_free(void){
     video_close();
-    hal_gx2_sync();destroy();
-    hal_gx2_texture_destroy(&movie);hal_gx2_texture_destroy(&white);hal_gx2_texture_destroy(&asphalt);
+    if(!hal_gx2_sync())return;
+    destroy();
+    hal_gx2_texture_destroy(&movie);hal_gx2_texture_destroy(&white);
     hal_gx2_texture_destroy(&shadow);hal_gx2_texture_destroy(&smoke);
     drop(group.fetchShaderProgram);
     drop(group.vertexShader->program);drop(group.vertexShader);

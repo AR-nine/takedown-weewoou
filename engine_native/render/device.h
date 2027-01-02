@@ -7,7 +7,7 @@
 #include <coreinit/cache.h>
 typedef struct {float x,y,z,w,u,v,r,g,b,a;} Vertex;
 typedef struct {Vertex *v;uint16_t *idx;void *list;unsigned nv,ni,nbytes;} Mesh;
-extern HalGX2Texture white,asphalt,movie,shadow,smoke;
+extern HalGX2Texture sky,white,movie,shadow,smoke;
 static inline Vertex vertex(V p,unsigned c,float u,float v){
     return (Vertex){p.x,p.y,p.z,1,u,v,(c>>16&255)/255.f,(c>>8&255)/255.f,(c&255)/255.f,1};
 }

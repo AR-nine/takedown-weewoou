@@ -1,6 +1,53 @@
-# Takedown WeeWooU
+# Takedown Native for Wii U
 
-The separate [Takedown Native prototype](engine_native/README.md) runs its own Wii U racing simulation with two GX2 views. Its simplified circuit, controls, packages and measurements are documented separately. The instructions below cover the reference port.
+The `native-engine` branch contains a standalone C racing prototype. It runs
+a fixed 60 Hz simulation and draws two views directly in GX2. The original
+port remains on `main`. See the [native build and SD setup](engine_native/README.md)
+and [asset preparation guide](ASSETS.md). Supply your own extracted data.
+
+## Screenshots
+
+Cemu 2.6, native render targets, January 2, 2027. Open an image for its
+original resolution. The GamePad switches to a rear view during solo driving.
+
+| TV · 1920×1080 | GamePad · 854×480 |
+| --- | --- |
+| ![Drive menu on TV](docs/screenshots/tv_menu.png) | ![Drive menu on GamePad](docs/screenshots/gamepad_menu.png) |
+| ![Driving on C3](docs/screenshots/tv_race_1080p.png) | ![C3 rear view](docs/screenshots/gamepad_rear.png) |
+| ![Impact Time](docs/screenshots/tv_crash_1080p.png) | ![Rear camera during impact](docs/screenshots/gamepad_crash.png) |
+
+## Native driving test
+
+The C3 route uses 1,013 cross sections from `Gamedata.bgd` and 36 rendered
+sectors with 167 material textures. The engine loads 107 vehicle hulls and
+looks up 59 physics values per selectable car in the player's binary
+`Data/vdb.xml`. Four wheel probes follow the road. Collision impulses drive
+weighted body deformation and trigger an impact sound from the AWD bank.
+
+The [implementation notes and checks](engine_native/README.md) distinguish
+the recovered transmission calculations from the custom handling, traffic,
+collision response and camera. The original campaign, Crash 1 script and
+Takedown rules remain incomplete.
+
+### Cemu 2.6 verification
+
+The final visible Vulkan run on January 2, 2027 reached the finish after six
+impacts. It recorded 8,921 driving and impact frames, zero AX underruns and
+no GX2 fence waits, stalls or premature exits. These measurements describe
+Cemu on the test PC. The updated build still needs a hardware benchmark.
+
+| Mode | Frames | Mean FPS | Mean frame time |
+| --- | ---: | ---: | ---: |
+| Menu | 1,489 | 59.35 | 16.850 ms |
+| Garage | 101 | 60.34 | 16.573 ms |
+| Driving | 8,277 | 59.52 | 16.801 ms |
+| Impact | 644 | 58.07 | 17.221 ms |
+
+The in-app pixel probe returned zero for both targets in Cemu. The paired
+F12 captures above show the actual TV and GamePad output from that run.
+The timing checks and the visual check are independent.
+
+## Reference port
 
 Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 22f3bb3). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 

@@ -28,7 +28,7 @@ void read_input(State *s,Pad p[2]){
     }
 #ifdef NATIVE_LAN
     if(s->pilot){
-        p[0].accept=s->age>=100&&s->mode<=ROUTE;
+        p[0].accept=s->age>=(s->capture&&s->mode==MENU?1500u:100u)&&s->mode<=ROUTE;
         p[0].gas=1;
         p[0].boost=s->runTicks>70;
         p[0].x=limit(-s->cars[0].lane*.45f-s->cars[0].dx*.08f,-.8f,.8f);

@@ -25,6 +25,17 @@ static void text(int x,int y,int size,const char *s,unsigned color){
     for(;*s;s++,x+=size*4){
         const char *p=strchr(alphabet,*s);
         if(!p)continue;
+        if(*s=='W'){
+            for(int i=0;i<5;i++){
+                rect(x,y+i*size,size,size,color);
+                rect(x+4*size,y+i*size,size,size,color);
+            }
+            rect(x+2*size,y+2*size,size,size,color);
+            rect(x+size,y+3*size,size,size,color);
+            rect(x+3*size,y+3*size,size,size,color);
+            x+=size*2;
+            continue;
+        }
         unsigned b=bits[p-alphabet];
         for(int i=0;i<15;i++)if(b&(1<<(14-i)))rect(x+(i%3)*size,y+(i/3)*size,size,size,color);
     }
@@ -41,11 +52,24 @@ void overlay(const State *s,HalView view,bool background){
         if(video)rect(160,0,960,720,0xffffff);
         else if(race){
             fill(0,0,1280,310,0x2365ad,0xf1dbaa);
-            fill(0,310,1280,410,0x68839b,0x353b4e);
-            for(int j=0;j<26;j++){
-                float height=30+((j*43)%67);
-                rect(j*50,310-height,51,height,0x567796);
+            if(sky.valid){
+                float id[16];hal_mvp_identity(id);matrix(id);
+                publish(batch,count*sizeof(Vertex));
+                GX2SetAttribBuffer(0,count*sizeof(Vertex),sizeof(Vertex),batch);
+                GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES,count,0,1);
+                batch+=count;count=0;
+                hal_gx2_texture_bind(&sky,0);hal_gx2_blend(true);
+                rect(0,0,1280,346,0xfff8ec);
+                Node n=sample(s->cars[view==HAL_VIEW_SECOND_PLAYER].s,0);
+                float pan=atan2f(n.x,n.z)/(2*PI)+(view==HAL_VIEW_AUXILIARY?.5f:0.f);
+                for(unsigned i=0;i<count;i++){batch[i].u=pan+.33f*batch[i].u;batch[i].a=.75f;}
+                publish(batch,count*sizeof(Vertex));
+                GX2SetAttribBuffer(0,count*sizeof(Vertex),sizeof(Vertex),batch);
+                GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES,count,0,1);
+                batch+=count;count=0;
+                hal_gx2_blend(false);hal_gx2_texture_bind(&white,0);
             }
+            fill(0,310,1280,410,0x68839b,0x353b4e);
         }else{
             fill(0,0,1280,445,ink,0x325576);fill(0,445,1280,275,0x18243a,ink);
             rect(0,445,1280,5,ice);
@@ -58,7 +82,7 @@ void overlay(const State *s,HalView view,bool background){
                 s->mode==GARAGE?"GARAGE":s->mode==RESULTS?"FINISH":"CIRCUIT";
             text(72,190,19,label,whiteInk);
             const char *sel=s->mode==MENU?(s->crashMode?"CRASH MODE":"ROAD RACE"):
-                s->mode==GARAGE?(s->playerModel?"COMPACT 02":"COMPACT 01"):
+                s->mode==GARAGE?assets.fleet[s->playerModel].name:
                 s->mode==ROUTE?(s->course?"C3 / SOUTH":"C3 / NORTH"):s->mode==RESULTS?"RUN COMPLETE":"INITIALIZING";
             text(76,342,9,sel,orange);
             if(s->mode==RESULTS){

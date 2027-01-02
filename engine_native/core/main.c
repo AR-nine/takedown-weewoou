@@ -47,6 +47,7 @@ static int run(void){
     OSInitEvent(&kick,FALSE,OS_EVENT_MODE_AUTO);OSInitEvent(&ready,FALSE,OS_EVENT_MODE_AUTO);
 #ifdef NATIVE_LAN
     sim.pilot=true;
+    sim.capture=sd_option("native-capture.flag");
 #endif
     if(!start(1,physics,OS_THREAD_ATTRIB_AFFINITY_CPU2))return 4;
     xr_telemetry_note("telemetry=native_loop core=%u pilot=%u dt=1/60",OSGetCoreId(),sim.pilot);

@@ -44,26 +44,49 @@ Keep your own extracted data and [prepared cache](../ASSETS.md) under
 No game content is bundled. This implementation targets a specific set of
 resource layouts. Other regions and revisions have not been tested.
 
-* `game/Tracks/US/C3_V1/streamed.dat` provides a subset of environment
-  meshes. The loader checks the headers of `CRASH1.RWS` and `Gamedata.bgd`
-  in that folder. The road, rails, collision limits and traffic path are
-  constructed from sector bounds using a closed Catmull-Rom curve. North
-  and South select two starting points on this one circuit. Geometry can
-  look misaligned. Missing sectors trigger an oval test course.
-* `game/pveh/COMP/Car1.bgv` and `Car2.bgv` provide body strips, some
-  window and mount information and a paletted paint texture. Wheels are
-  procedural. Missing models use a simple box.
-* `game/Data/Global.txd` provides shadow and smoke textures checked against
-  `wiiu_cache/textures/textures.idx` and `textures.rgba`. Missing records
-  fall back to BC3 decoding. The road uses a temporary grayscale material.
-  The prototype uses vertex shading and glass tint. Full material lookup,
-  dynamic reflections, distance fog and the original lighting are pending.
+* The C3_V1 loader reads vertices, triangle strips, UVs and material
+  groups for 36 sectors from `game/Tracks/US/C3_V1/streamed.dat`. Descriptor
+  5 of the C3 route block in `Gamedata.bgd` supplies 1,013 pairs of edge
+  indices. Their midpoints, widths and cross slopes define a closed route
+  with 6,412 m of horizontal distance. North and South select different
+  starting stations. An unsupported route stops loading. Only the header
+  of `CRASH1.RWS` is validated. Its original event script is not executed.
+* Wheel and wall rays query an 8 m spatial grid of triangles from the
+  sector draws. Decals are excluded. Wheel rays use the route elevation to
+  select a deck and fall back to the banked BGD surface if there is no hit.
+  When the adjacent bands in descriptors 4 and 6 share a road edge, the
+  side probes search out to the far edge of the shoulder for a barrier.
+  Beyond the last intersection test the BGD boundary limits travel.
+  This is a collision proxy built from visible geometry. The original
+  game's dedicated collision flags and all traffic paths remain unverified.
+* The material table in `static.dat` supplies 167 base textures. The
+  loader expands compressed blocks once and treats gloss and opacity
+  separately. The renderer draws projected shade and road markings after
+  opaque surfaces. Clouds and the reflection map come from `enviro.dat`.
+  `game/Data/Global.txd` supplies shadow and smoke sprites through the
+  texture cache or a BC3 fallback.
+* The tested `game/pveh/` folders contain 67 playable BGV and 40 traffic
+  BTV files. The garage cycles through loaded player cars. A race uses
+  20 vehicles. The loader assembles separate body panels, paletted paint
+  and wheel mounts. The 107 hulls supply face indices and points for
+  projected convex overlap tests with vertical rejection. Of the 40 traffic
+  models, 32 have both a usable wheel mesh and suspension data. Only these
+  enter the traffic pool. Lamps use a bright material. An environment map
+  approximates reflections on undamaged body panels and glass.
+* The binary file `game/Data/vdb.xml` contains 7,525 indexed values. The
+  loader follows the registration order in `sub_00132D10`, builds the
+  per-car key and uses the signed shift and signed lookup of `sub_001AF250`.
+  Each of the 67 race cars resolves 59 fields, including mass, spring and
+  damper coefficients, gear ratios, torque, RPM limits, steering and drift.
+  The raw values stay on the SD card. The runtime uses a subset of them.
 * The intro uses H264DEC with `wiiu_cache/video/f44bc161.264` and its
   companion `.idx`. Conversion from YUV to RGBA runs on the CPU. Missing
   video leaves the title screen. Audio loops one stereo PCM stream from
   `wiiu_cache/audio/0833f181.pcm` at 44.1 kHz and mixes an engine oscillator
-  with a short sample from `Tracks/US/C3_V1/SOUND.AWD`. There is no full
-  playlist or sound-bank interpreter.
+  with `impactfata16` from `game/sound/g_crsh04.awd`. The loader resolves
+  the named mono 24 kHz sample and its length from the AWD directory.
+  Impact and pause hold the music cursor. Playback resumes at that cursor
+  when driving resumes. The full sound bank and playlist are not implemented.
 
 ## Controls
 
@@ -82,19 +105,53 @@ manual takeover until relaunch.
 ## Runtime
 
 * CPU2 advances 20 vehicles at a fixed 1/60 s tick with up to four catch-up
-  ticks. Steering, grip, gears, suspension, drag, boost, traffic following
-  and pursuit are custom approximations. Collisions use lane limits and
-  local vehicle projections. Impacts slow the simulation, orbit the camera,
-  shorten the body and scatter debris. There is no mesh damage solver.
-  Road Race ends after 150 simulation seconds. Crash Mode ends after one impact.
+  ticks. The shift thresholds, hold times, torque curve, drive ratios
+  and boost kick use the transmission code in `sub_00121560` as a reference.
+  Spring impulses run in left and right pairs. The remaining force integrator,
+  tire slip, boost budget, RPM limiter, race grid and traffic logic are
+  approximations. No original per-frame trajectory comparison is available.
+* Contacts transfer normal momentum using the two vehicle masses.
+  Impact direction and impulse drive a weighted vertex displacement using
+  four palette offsets and four weights per skinned vertex. The player can
+  steer during slow motion. The impulse model, deformation amplitudes,
+  camera timing, steering during impact and debris are local implementations.
+  Original Aftertouch, Shunt, Slam and Takedown scoring are not implemented.
+  Road Race lasts 150 simulation seconds. Crash Mode ends after one impact.
 * CPU1 renders a snapshot while CPU2 works. Both cameras reuse the same
   256-byte-aligned meshes and GX2 display lists. The HAL matrix shader
   transforms vertices. Paired Singles project relative positions for
-  camera culling and vehicle contacts. The TV target is 1280x720 and the
-  GamePad target is 854x480.
+  camera culling. TV follows the console scan mode at boot. The
+  1080p mode selects 1920×1080. Other modes select 1280×720. To force 720p,
+  place an empty `native-720p.flag` at the SD root and restart. Remove it
+  to restore automatic selection. The GamePad stays at 854×480.
+* After a late GX2 swap, the native target waits for the same submitted
+  timestamp and yields between retries. A five-second window without
+  retirement progress triggers the stall guard if the OS wait returns.
+  The engine keeps the HAL's protection against reusing in-flight buffers.
 * CPU0 loads the initial resources, streams PCM and feeds AX. The renderer
   uses the existing Wii U HAL and native culling code. No guest memory
   mapping, x86 register dispatcher or NV2A push buffer is needed.
+
+## Host checks
+
+Run this from `engine_native` with the extracted game path. Use a C11
+compiler with SSE on x86 for the optional bit comparisons. Keep assertions
+enabled. The test uses the scalar spring path on a PC.
+
+```sh
+HAL=../../xboxrecomp-wiiu/wiiu-hal
+cc -std=gnu11 -O2 -DTD_HOST -I. -I../src -I"$HAL/include" tools/drive_check.c assets/loader.c physics_ai/contact.c physics_ai/sim.c "$HAL/src/texture_bytes.c" -lm -o ../../build-native/drive_check
+../../build-native/drive_check /path/to/game
+```
+
+The C3 surface check matched all 1,013 downward probes. Of 2,026 horizontal
+probes at a height of 0.40 m, 532 found a barrier inside the route boundary.
+The remaining probes used the BGD limit. These counts describe this track.
+
+The test checks hull overlap and separation, eight speed inputs per car,
+and a full automated race with impact and music-hold transitions. The 536
+bit comparisons cover only the scalar SSE torque multiplier at the branches
+around `0012183F` and `00121A00`. They do not establish whole-car equivalence.
 
 ## Checking a run
 
@@ -112,20 +169,18 @@ counts frame-loop completions over measured wall time, including waits.
 Inspect both Cemu windows as well. Vulkan readback can report zero pixels
 on both targets even while the windows show distinct images.
 
-### Measured LAN run, Cemu 2.6 Vulkan (AMD), 2027-01-02
+### Screenshot workflow
 
-| Mode | Frames | FPS | Mean frame time |
-| --- | ---: | ---: | ---: |
-| Intro | 66 | 38.32 | 26.099 ms |
-| Menu | 101 | 60.15 | 16.624 ms |
-| Garage | 102 | 60.11 | 16.636 ms |
-| Route selection | 100 | 60.13 | 16.630 ms |
-| Driving | 4708 | 59.88 | 16.701 ms |
-| Impact camera | 4328 | 60.04 | 16.656 ms |
+Follow [the paired capture rule](../AGENTS.md) for visual and architecture
+changes. Capture the final integrated build in a visible Cemu window with
+the GamePad window open. Use F12 with screenshot saving enabled. The optional
+LAN flag `native-capture.flag` at the SD root extends the DRIVE menu to 25 s.
+Remove it for normal runs. From the project root import three TV PNGs with
+their GamePad companions and check the gallery.
 
-The pilot finished with 39 impacts and zero reported AX underruns. The loader
-reported 36 environment sectors, 799 path samples and 1362 / 1335 car indices.
-The TV and GamePad showed distinct views during impact, verified in the
-visible windows despite the failed pixel probes. Audio verification used
-AX counters. The figures cover this prototype only. Console speed, physical
-controller routing, vibration and two-player play still need hardware tests.
+```sh
+python engine_native/tools/gallery.py --menu MENU.png --race RACE.png --crash CRASH.png
+python engine_native/tools/gallery.py
+```
+
+The importer preserves the original Cemu pixels and rejects wrong dimensions.

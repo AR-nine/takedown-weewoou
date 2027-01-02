@@ -49,6 +49,7 @@ fail:
     xr_telemetry_note("telemetry=native_video fallback=title");
     return false;
 }
+atomic_bool musicHeld;
 static int16_t pcm[32768*2],mix[1024*2];
 int stream_thread(int argc,void *argv){
     (void)argc;(void)argv;
@@ -57,28 +58,33 @@ int stream_thread(int argc,void *argv){
     bool ax=hal_audio_ax_init(44100);
     xr_telemetry_note("telemetry=native_audio ax=%u pcm=%u core=%u",ax,music!=NULL,OSGetCoreId());
     atomic_store(&loaded,true);
-    unsigned pos=0,len=0,serial=0,hit=assets.hitCount*2;
-    float phase=0;
+    unsigned pos=0,len=0,serial=0,hit=assets.hitCount;
+    float phase=0;unsigned fraction=0;
     while(ax&&!atomic_load(&quitting)){
         hal_audio_ax_pump();
         if(hal_audio_ax_queued_samples()>6144){OSSleepTicks(OSMillisecondsToTicks(3));continue;}
         unsigned event=atomic_load(&hitSerial);
-        if(event!=serial){hit=0;serial=event;}
+        if(event!=serial){hit=fraction=0;serial=event;}
+        bool play=music&&!atomic_load(&musicHeld);
         unsigned engine=atomic_load(&rpm);
         for(unsigned i=0;i<1024;i++){
-            if(music&&pos==len){
+            if(play&&pos==len){
                 pos=0;len=fread(pcm,4,32768,music);
                 if(!len){rewind(music);len=fread(pcm,4,32768,music);}
-                if(!len){fclose(music);music=NULL;}
+                if(!len){fclose(music);music=NULL;play=false;}
             }
             phase+=engine/1323000.f;if(phase>=1)phase-=1;
             int s=engine?(int)(2100*(phase-.5f)):0;
-            if(hit/2<assets.hitCount)s+=assets.hit[(hit++)/2]/2;
-            for(unsigned ch=0;ch<2;ch++){
-                int track=music?(int16_t)__builtin_bswap16(pcm[2*pos+ch]):0;
-                mix[2*i+ch]=track/2+s;
+            if(hit<assets.hitCount){
+                s+=assets.hit[hit]/2;
+                fraction+=24000;
+                if(fraction>=44100){fraction-=44100;hit++;}
             }
-            if(music)pos++;
+            for(unsigned ch=0;ch<2;ch++){
+                int track=play?(int16_t)__builtin_bswap16(pcm[2*pos+ch]):0;
+                mix[2*i+ch]=limit(track/2+s,-32768,32767);
+            }
+            if(play)pos++;
         }
         if(!hal_audio_ax_submit_samples(mix,1024))break;
     }

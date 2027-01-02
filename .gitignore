@@ -149,3 +149,15 @@ wiiu_cache/
 !/engine_native/*.cmd
 !/engine_native/*.md
 !/engine_native/tools/check_run.py
+
+!/AGENTS.md
+!/engine_native/tools/gallery.py
+!/docs/
+!/docs/screenshots/
+!/docs/screenshots/tv_menu.png
+!/docs/screenshots/tv_race_1080p.png
+!/docs/screenshots/tv_crash_1080p.png
+!/docs/screenshots/gamepad_rear.png
+!/docs/screenshots/gamepad_menu.png
+!/docs/screenshots/gamepad_crash.png
+!/engine_native/assets/values.inc
