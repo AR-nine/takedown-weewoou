@@ -6,12 +6,35 @@ enum { MASS=0, TURN_HEIGHT=11, DRAG=17, ACCEL=20, BRAKES, COAST, BOOST_MPH,
        KICK, DURATION, ANGLE_MIN, ANGLE_MAX, V_MIN, V_MAX, RESPONSE,
        STEER_DRAG, SLIDE_MAX, SLIDE_MIN, DRIFT_SPEED=56 };
 #define RADIANS .10471975803375244f
-#define MPH 2.236936f
+#define MPH 2.236936330795288f /* float at 0x0038994C */
 /* Deterministic part of sub_00121560. Engine speeds are rad/s. */
 static float torque_factor(float omega,float peak,float fall,float maximum){
     if(omega<peak)return (omega/peak+1)*.5f;
-    if(omega<=fall||maximum<=fall)return 1;
+    if(omega<=fall)return 1;
     return (maximum-omega)/(maximum-fall)*.25f+.75f;
+}
+/* sub_00121560, 0x00121912..0x0012193D. ESI+54 is engine speed. */
+static float engine_slew(float previous,float target,float up,float down){
+    if(target>previous+up)return previous+up;
+    if(previous-down>target)return previous-down;
+    return target;
+}
+/* sub_00121560, 0x00121A69..0x00121AEA. Vehicle +BC, +13D4,
+   +13F4 -> +10DC/+11C0/+11F1. The prototype has only timed boost. */
+static float boost_factor(float factor,bool enabled,float speed,float mph_limit,
+                          float now,float start,bool instant,float kick,float duration){
+    if(!enabled||!(mph_limit>speed*MPH))return factor;
+    if(instant)return kick+1.f;
+    float elapsed=now-start;
+    if(!(duration>elapsed))return factor;
+    return (1.f-elapsed/duration)*kick+1.f;
+}
+/* sub_00121560, 0x00121AEA..0x00121B07. Unsigned wrap, signed SAR. */
+static uint32_t torque_seed(unsigned seed[2]){
+    uint32_t x=seed[0],y=seed[1];
+    x=(x<<16)+(uint32_t)((int32_t)x>>16)+y;
+    seed[0]=x;seed[1]=x+y;
+    return x;
 }
 static float transmission(Car *c,const Vehicle *car,float gas,float dt,bool boost){
     const float *v=car->tune.v;
@@ -28,15 +51,14 @@ static float transmission(Car *c,const Vehicle *car,float gas,float dt,bool boos
             ++c->gear;c->shift=boost?.10f:.35f;c->downHold=boost?.10f:1;
         }
     }
-    c->omega=limit(target,c->omega-8,c->omega+(boost?45:15));
+    c->omega=engine_slew(c->omega,target,boost?45:15,8);
     c->omega=limit(c->omega,v[IDLE]*RADIANS,max);
     float factor=torque_factor(c->omega,v[PEAK]*RADIANS,v[FALL]*RADIANS,max);
-    if(boost&&c->speed*MPH<v[BOOST_MPH]&&c->kick>0&&v[DURATION]>0)
-        factor=1+v[KICK]*(1-(v[DURATION]-c->kick)/v[DURATION]);
-    uint32_t x=c->seed[0],y=c->seed[1];
-    x=(x<<16)+(uint32_t)((int32_t)x>>16)+y;
-    c->seed[0]=x;c->seed[1]=x+y;
-    double jitter=.95+.1*((double)x/4294967296.);
+    factor=boost_factor(factor,boost,c->speed,v[BOOST_MPH],v[DURATION],c->kick,
+                        false,v[KICK],v[DURATION]);
+    uint32_t x=torque_seed(c->seed);
+    /* 0x00121B20 and 0x00121B26 load binary32 constants before x87 arithmetic. */
+    double jitter=(double).95f+(double).1f*((double)x/4294967296.);
     return (float)(jitter*v[FIRST+c->gear-1]*final*v[TORQUE]*factor*gas);
 }
 

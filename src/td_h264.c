@@ -19,6 +19,7 @@ static struct {
 #define DECLARE(name) __typeof__(&H264DEC##name) name;
     DEC_EXPORTS(DECLARE)
 #undef DECLARE
+    __typeof__(&H264DECCheckMemSegmentation) check;
     void *work;
     uint8_t *input, *surface[SURFACES];
     unsigned width, height, capacity, number;
@@ -69,6 +70,25 @@ static void output(H264DecodeOutput *out) {
     if (error) return failed(#name, error); \
 } while (0)
 
+/* Cafe checks the physical segment including the first byte past the
+ * buffer. Keep rejected blocks live so retry cannot return the same page.
+ * Cemu revisions without the optional export still use aligned MEM2. */
+static void *decoder_memory(unsigned size) {
+    unsigned align=4096;
+    while(align<=size)align*=2;
+    void *reject[3]={0}, *p=NULL;
+    for(unsigned i=0;i<3;i++){
+        p=MEMAllocFromDefaultHeapEx(size,i==1?(int)align:4096);
+        if(!p)continue;
+        unsigned rc=dec.check?dec.check(p,size):0;
+        if(!rc)break;
+        xr_telemetry_note("telemetry=td_h264_segment attempt=%u bytes=%u rc=%08x",i,size,rc);
+        reject[i]=p;p=NULL;
+    }
+    for(unsigned i=0;i<3;i++)if(reject[i])MEMFreeToDefaultHeap(reject[i]);
+    return p;
+}
+
 bool td_h264_begin(unsigned width, unsigned height) {
     td_h264_close();
     if (!width || !height || ((width | height) & 15) || width > 1280 || height > 720)
@@ -91,17 +111,23 @@ bool td_h264_begin(unsigned width, unsigned height) {
     dec.width = width;
     dec.height = height;
     dec.capacity = ((width + 255u) & ~255u) * height * 3 / 2;
-    dec.work = MEMAllocFromDefaultHeapEx(bytes, DEC_ALIGNMENT);
-    dec.input = MEMAllocFromDefaultHeapEx(INPUT_LIMIT + PADDING, DEC_ALIGNMENT);
+    void *check=NULL;
+    if(!OSDynLoad_FindExport(module, OS_DYNLOAD_EXPORT_FUNC, "H264DECCheckMemSegmentation", &check))
+        dec.check=(__typeof__(dec.check))check;
+    dec.work = decoder_memory(bytes);
+    dec.input = decoder_memory(INPUT_LIMIT + PADDING);
     if (!dec.work || !dec.input) return failed("allocation", bytes);
     if (((uintptr_t)dec.work | (uintptr_t)dec.input) & (DEC_ALIGNMENT-1))
         return failed("alignment", bytes);
     for (unsigned i = 0; i < SURFACES; ++i) {
-        dec.surface[i] = MEMAllocFromDefaultHeapEx(dec.capacity, 4096);
+        dec.surface[i] = decoder_memory(dec.capacity);
         if (!dec.surface[i] || ((uintptr_t)dec.surface[i] & (DEC_ALIGNMENT-1)))
             return failed("surface", dec.capacity);
         DCFlushRange(dec.surface[i], dec.capacity);
     }
+    memset(dec.work,0,bytes);
+    DCFlushRange(dec.work,bytes);
+    xr_telemetry_note("telemetry=td_h264_workspace bytes=%u check=%u",bytes,dec.check!=NULL);
     CALL(InitParam, bytes, dec.work);
     /* Install both output parameters on the initialized work area.
      * An Open with no output callback failed on Cafe OS before frame 0. */

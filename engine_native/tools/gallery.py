@@ -9,8 +9,8 @@ from pathlib import Path
 DEST = Path(__file__).resolve().parents[2] / "docs" / "screenshots"
 PAIRS = {
     "menu": ("tv_menu.png", "gamepad_menu.png"),
-    "race": ("tv_race_1080p.png", "gamepad_rear.png"),
-    "crash": ("tv_crash_1080p.png", "gamepad_crash.png"),
+    "race": ("tv_race_720p.png", "gamepad_rear.png"),
+    "crash": ("tv_crash_720p.png", "gamepad_crash.png"),
 }
 
 
@@ -38,14 +38,14 @@ def main():
         stem = re.sub(r"(-\d{2})(_\d+)$", r"\1_GamePad\2", tv.stem)
         drc = getattr(args, mode + "_pad") or tv.with_name(
             (stem if stem != tv.stem else stem + "_GamePad") + ".png")
-        validate(tv, (1920, 1080))
+        validate(tv, (1920, 1080) if mode == "menu" else (1280, 720))
         validate(drc, (854, 480))
         copies.extend(zip((tv, drc), names))
     DEST.mkdir(parents=True, exist_ok=True)
     for src, name in copies:
         shutil.copyfile(src, DEST / name)
     for tv, drc in PAIRS.values():
-        validate(DEST / tv, (1920, 1080))
+        validate(DEST / tv, (1920, 1080) if tv == "tv_menu.png" else (1280, 720))
         validate(DEST / drc, (854, 480))
     print("Verified three TV and GamePad pairs")
 

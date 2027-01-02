@@ -3,7 +3,7 @@
 For each substantial visual or architectural change, include paired TV and
 GamePad captures in the final visible Cemu test. For a batch of interdependent
 changes, capture the integrated build at the end. Use the console's 1080p
-mode in Cemu. Enable screenshot saving and the separate GamePad window.
+mode in Cemu. Expect a 1080p menu and 720p solo driving and impact. Enable screenshot saving and the separate GamePad window.
 Use F12 for the menu, driving and impact. The LAN build reads an optional
 empty `native-capture.flag` from the SD root to allow 25 seconds in the menu.
 Remove the test flag after capture. Never resize a lower-resolution capture.

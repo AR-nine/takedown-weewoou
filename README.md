@@ -10,11 +10,11 @@ and [asset preparation guide](ASSETS.md). Supply your own extracted data.
 Cemu 2.6, native render targets, January 2, 2027. Open an image for its
 original resolution. The GamePad switches to a rear view during solo driving.
 
-| TV · 1920×1080 | GamePad · 854×480 |
+| TV (1080p menu, 720p driving and impact) | GamePad · 854×480 |
 | --- | --- |
 | ![Drive menu on TV](docs/screenshots/tv_menu.png) | ![Drive menu on GamePad](docs/screenshots/gamepad_menu.png) |
-| ![Driving on C3](docs/screenshots/tv_race_1080p.png) | ![C3 rear view](docs/screenshots/gamepad_rear.png) |
-| ![Impact Time](docs/screenshots/tv_crash_1080p.png) | ![Rear camera during impact](docs/screenshots/gamepad_crash.png) |
+| ![Driving on C3](docs/screenshots/tv_race_720p.png) | ![C3 rear view](docs/screenshots/gamepad_rear.png) |
+| ![Impact Time](docs/screenshots/tv_crash_720p.png) | ![Rear camera during impact](docs/screenshots/gamepad_crash.png) |
 
 ## Native driving test
 
@@ -29,23 +29,34 @@ the recovered transmission calculations from the custom handling, traffic,
 collision response and camera. The original campaign, Crash 1 script and
 Takedown rules remain incomplete.
 
+### Verified transmission blocks
+
+The host differential check compared four blocks of `sub_00121560` against
+the locally generated C for 67 cars and eight inputs each. All 2,144 block
+comparisons passed. They cover engine speed slew (0x00121912), the torque
+curve (0x0012183F and 0x00121A00), boost multiplier (0x00121A69) and seed
+updates (0x00121AEA). They do not verify the whole transmission, steering,
+suspension, collisions, camera or Aftertouch. See the [reference test](engine_native/README.md#differential-transmission-checks).
+
 ### Cemu 2.6 verification
 
-The final visible Vulkan run on January 2, 2027 reached the finish after six
-impacts. It recorded 8,921 driving and impact frames, zero AX underruns and
-no GX2 fence waits, stalls or premature exits. These measurements describe
-Cemu on the test PC. The updated build still needs a hardware benchmark.
+The January 2, 2027 Vulkan run reached the finish after six impacts and
+8,976 driving and impact frames. The intro used H264DEC. The log recorded
+zero AX underruns and no GX2 fence waits or stalls. The dual-target test
+used a 1080p menu, a 720p solo race and an 854x480 rear camera. Hardware
+frame pacing and decoder buffer placement require a separate Wii U run.
 
 | Mode | Frames | Mean FPS | Mean frame time |
 | --- | ---: | ---: | ---: |
-| Menu | 1,489 | 59.35 | 16.850 ms |
-| Garage | 101 | 60.34 | 16.573 ms |
-| Driving | 8,277 | 59.52 | 16.801 ms |
-| Impact | 644 | 58.07 | 17.221 ms |
+| Menu | 1,496 | 59.82 | 16.716 ms |
+| Garage | 102 | 60.33 | 16.575 ms |
+| Driving | 8,311 | 59.78 | 16.727 ms |
+| Impact | 665 | 59.89 | 16.698 ms |
 
-The in-app pixel probe returned zero for both targets in Cemu. The paired
-F12 captures above show the actual TV and GamePad output from that run.
-The timing checks and the visual check are independent.
+Cemu's internal pixel probe returned zeros. F12 captured both targets.
+The menu pair came from a second launch of the same LAN build. Some
+hillside and bridge sections have visible holes in the surrounding terrain
+and road surface. The screenshots show individual frames only.
 
 ## Reference port
 

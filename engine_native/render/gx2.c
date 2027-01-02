@@ -2,6 +2,7 @@
 #include <coreinit/memdefaultheap.h>
 #include <gx2/displaylist.h>
 #include <gx2/display.h>
+#include <gx2/swap.h>
 #include <gx2/state.h>
 #include <gx2/utils.h>
 #include <whb/gfx.h>
@@ -11,6 +12,23 @@ static WHBGfxShaderGroup group;
 HalGX2Texture white,movie,shadow,smoke;
 static uint32_t image[640*480] __attribute__((aligned(256)));
 static bool hasFrame;
+/* Select the HAL draw attachments and the scan source together. Keep WHB's
+   original scan allocation and both contexts alive across mode changes. */
+static HalGX2Offscreen raceTV;
+static bool reduced;
+GX2ColorBuffer *__real_WHBGfxGetTVColourBuffer(void);
+GX2DepthBuffer *__real_WHBGfxGetTVDepthBuffer(void);
+void __real_WHBGfxFinishRenderTV(void);
+GX2ColorBuffer *__wrap_WHBGfxGetTVColourBuffer(void){
+    return reduced?&raceTV.color:__real_WHBGfxGetTVColourBuffer();
+}
+GX2DepthBuffer *__wrap_WHBGfxGetTVDepthBuffer(void){
+    return reduced?&raceTV.depth:__real_WHBGfxGetTVDepthBuffer();
+}
+void __wrap_WHBGfxFinishRenderTV(void){
+    if(reduced)GX2CopyColorBufferToScanBuffer(&raceTV.color,GX2_SCAN_TARGET_TV);
+    else __real_WHBGfxFinishRenderTV();
+}
 static void *memory(unsigned bytes){
     return MEMAllocFromDefaultHeapEx((bytes+255u)&~255u,256);
 }
@@ -78,7 +96,11 @@ bool graphics_init(void){
     if(!shaders()||!texture(&white,&pixel,1,1))return false;
     if(assets.shadow&&!texture(&shadow,assets.shadow,128,128))return false;
     if(assets.smoke&&!texture(&smoke,assets.smoke,64,64))return false;
-    return prepare();
+    if(!prepare())return false;
+    if(__real_WHBGfxGetTVColourBuffer()->surface.width>1280 &&
+       !hal_gx2_offscreen_create(&raceTV,1280,720,GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8))
+        xr_telemetry_note("telemetry=native_target fallback=scan");
+    return true;
 }
 static void draw(HalView view,void *ctx){
     const State *s=ctx;
@@ -118,11 +140,15 @@ bool present(const State *s){
     }else if(hasFrame){video_close();hasFrame=false;}
     HalDisplayState ds=hal_display_init();
     if(s->dual)hal_display_mode(&ds,HAL_TWO_PLAYER);
-    return hal_gx2_frame(hal_display_plan(&ds),draw,NULL,(void*)s);
+    reduced=raceTV.valid&&!s->dual&&(s->mode==RACE||s->mode==IMPACT||s->mode==PAUSE);
+    bool ok=hal_gx2_frame(hal_display_plan(&ds),draw,NULL,(void*)s);
+    reduced=false;
+    return ok;
 }
 void graphics_free(void){
     video_close();
     if(!hal_gx2_sync())return;
+    if(raceTV.valid)hal_gx2_offscreen_destroy(&raceTV);
     destroy();
     hal_gx2_texture_destroy(&movie);hal_gx2_texture_destroy(&white);
     hal_gx2_texture_destroy(&shadow);hal_gx2_texture_destroy(&smoke);

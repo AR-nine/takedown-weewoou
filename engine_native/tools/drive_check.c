@@ -27,6 +27,9 @@ static void compare_curve(const Tune *t){
     }
 }
 #endif
+#ifdef TD_REFERENCE
+#include "reference.inc"
+#endif
 atomic_bool musicHeld;
 atomic_uint rpm,hitSerial;
 static const char *root;
@@ -69,6 +72,9 @@ int main(int argc,char **argv){
         const Vehicle *v=assets.fleet+i;
 #if defined(__SSE__)
         compare_curve(&v->tune);
+#ifdef TD_REFERENCE
+        reference_check(v->tune.v);
+#endif
 #endif
         Car a={.s=100,.gear=1},b=a;
         assert(contact(v,&a,v,&b));
@@ -83,6 +89,9 @@ int main(int argc,char **argv){
                    c.gear<=(int)v->tune.gears);
         }
     }
+#ifdef TD_REFERENCE
+    puts("PASS 67 x 8 x 4 generated sub_00121560 blocks");
+#endif
     puts("PASS projected hull overlap and separation on 67 models");
 #if defined(__SSE__)
     puts("PASS 536 bit comparisons against the scalar SSE torque curve");

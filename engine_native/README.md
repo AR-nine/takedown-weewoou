@@ -120,10 +120,13 @@ manual takeover until relaunch.
 * CPU1 renders a snapshot while CPU2 works. Both cameras reuse the same
   256-byte-aligned meshes and GX2 display lists. The HAL matrix shader
   transforms vertices. Paired Singles project relative positions for
-  camera culling. TV follows the console scan mode at boot. The
-  1080p mode selects 1920×1080. Other modes select 1280×720. To force 720p,
-  place an empty `native-720p.flag` at the SD root and restart. Remove it
-  to restore automatic selection. The GamePad stays at 854×480.
+  camera culling. WHB keeps the scan mode selected at boot. On 1080p
+  consoles the menu, garage and two-player view use 1920x1080. Solo
+  driving, impact and pause use a separate 1280x720 color/depth pair
+  in MEM2 with direct TV scan copy. GamePad stays at 854x480. On allocation
+  failure the renderer logs `native_target fallback=scan` and retains the
+  boot target. An empty `native-720p.flag` at the SD root forces 720p
+  throughout the session.
 * After a late GX2 swap, the native target waits for the same submitted
   timestamp and yields between retries. A five-second window without
   retirement progress triggers the stall guard if the OS wait returns.
@@ -131,6 +134,17 @@ manual takeover until relaunch.
 * CPU0 loads the initial resources, streams PCM and feeds AX. The renderer
   uses the existing Wii U HAL and native culling code. No guest memory
   mapping, x86 register dispatcher or NV2A push buffer is needed.
+
+### H264DEC memory
+
+Before InitParam the loader checks the workspace, input and three NV12
+buffers with H264DECCheckMemSegmentation when exported by Cafe OS.
+On rejection it retains the rejected range during the next allocation
+attempt to avoid immediately reusing it. The first retry uses a power of
+two larger than the requested length. A failure still falls back to the
+title. See the [hardware report](https://github.com/haimbilia/uFlow/blob/main/docs/VIDEO_BUILD.md)
+on error 0x01060000. Cemu cannot establish physical placement on a console.
+The current player opens only the cached intro.
 
 ## Host checks
 
@@ -168,6 +182,35 @@ delivery without underruns. Timing records are cumulative per mode. FPS
 counts frame-loop completions over measured wall time, including waits.
 Inspect both Cemu windows as well. Vulkan readback can report zero pixels
 on both targets even while the windows show distinct images.
+
+### Differential transmission checks
+
+With the matching local generated C and game executable, run from
+`engine_native` on an x86 host with SSE. Set GAME to the extracted folder.
+Keep the generated include outside the repository.
+
+```sh
+HAL=../../xboxrecomp-wiiu/wiiu-hal
+OUT=../../build-native
+python tools/reference.py ../../game_recomp/gen/recomp_0011.c "$GAME/default.xbe" "$OUT/reference.inc"
+cc -std=gnu11 -O2 -ffp-contract=off -DTD_HOST -DTD_REFERENCE -I"$OUT" -I. -I../src -I"$HAL/include" tools/drive_check.c assets/loader.c physics_ai/contact.c physics_ai/sim.c "$HAL/src/texture_bytes.c" -lm -o "$OUT/drive_check"
+"$OUT/drive_check" "$GAME"
+```
+
+The test isolates four blocks of `sub_00121560` with local register and
+memory fixtures. The reference consumes scalar constants at the original
+XBE addresses. It compares output bits over eight inputs per car.
+
+| Original address | Compared output |
+| --- | --- |
+| 0x00121912 | Engine speed at ESI + 0x54 |
+| 0x0012183F and 0x00121A00 | Torque curve multiplier |
+| 0x00121A69 | Timed or instantaneous boost multiplier |
+| 0x00121AEA through 0x00121B04 | Both updated seed words |
+
+The native caller only supplies timed boost. It derives elapsed time from
+the local timer. Register fixtures do not validate that caller, the rest
+of the transmission or the live Xbox vehicle layout.
 
 ### Screenshot workflow
 

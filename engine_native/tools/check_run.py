@@ -54,6 +54,9 @@ def check(path):
     views = events("native_view")
     require(events("native_scan"), "missing output mode")
     tv = {"7": "1920x1080", "4": "1280x720"}[events("native_scan")[0]["target"]]
+    require(any(r["view"]=="0" and r["mode"]=="1" and r["size"]==tv for r in views),
+            "menu target")
+    tv = "1280x720"
     for mode in ("4", "5"):
         for view, size in enumerate((tv, "854x480")):
             require(any(r["mode"] == mode and r["view"] == str(view) and

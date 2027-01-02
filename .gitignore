@@ -152,11 +152,12 @@ wiiu_cache/
 
 !/AGENTS.md
 !/engine_native/tools/gallery.py
+!/engine_native/tools/reference.py
 !/docs/
 !/docs/screenshots/
 !/docs/screenshots/tv_menu.png
-!/docs/screenshots/tv_race_1080p.png
-!/docs/screenshots/tv_crash_1080p.png
+!/docs/screenshots/tv_race_720p.png
+!/docs/screenshots/tv_crash_720p.png
 !/docs/screenshots/gamepad_rear.png
 !/docs/screenshots/gamepad_menu.png
 !/docs/screenshots/gamepad_crash.png
