@@ -35,6 +35,7 @@ bool td_renderer_entry(unsigned caller,unsigned pass) {
 /* Keep the GamePad useful before the first usable vehicle pose. */
 bool hal_xr_aux_mirror(void){return true;}
 
+extern bool td_material_ready(CPUContext *);
 #ifndef TD_SYNTHETIC
 extern void sub_001D7040(void);
 extern void sub_00350000(void);
@@ -46,7 +47,7 @@ bool xr_port_native_draws(void) {return true;}
 void td_renderer_mesh(void) {
     XR_RECOMP_CONTEXT();
     PUSH32(g_esp,0x001d7d15u);
-    RECOMP_ABI_CALL(0x001d7040u,sub_001D7040);
+    if(!td_material_ready(_xr_cpu))RECOMP_ABI_CALL(0x001d7040u,sub_001D7040);
     g_eax=MEM_READ32(g_esp+12);
     g_ecx=MEM_READ32(g_esp+8);
     g_edx=MEM_READ32(g_esp+4);

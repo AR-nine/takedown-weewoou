@@ -11,6 +11,10 @@ static void record_001D7040(TdTape *tape) {
 static void fast_001D7040(void) {
 #endif
     XR_RECOMP_CONTEXT();
+#ifndef TD_DRAW_STATE_RECORD
+    extern bool td_material_ready(CPUContext *);
+    if(td_material_ready(_xr_cpu))return;
+#endif
     uint32_t saved_frame = g_seh_ebp;
     TdPage page = td_page(_xr_cpu,0x75d000u);
     PUSH32(g_esp,g_ecx);

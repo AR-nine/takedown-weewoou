@@ -422,3 +422,31 @@ void td_indexed_check(CPUContext *cpu,uint32_t frame,uint32_t end) {
     (void)cpu;(void)frame;(void)end;
 #endif
 }
+
+/* 001D7040 is the material barrier used by every geometry wrapper.
+ * Fuse the no-change case. A dirty setter can issue DMA, change the
+ * guest stack or invalidate an earlier texture, so defer it as a unit. */
+bool td_material_ready(CPUContext *cpu){
+    XrGuestThread *t=cpu->thread;
+    uint32_t sp=t->frame.esp;
+    if(sp<4116)return false;
+    const uint8_t *s=xr_vector_span(cpu,0x75db60,32,XR_ACCESS_READ);
+    const uint8_t *units=xr_vector_span(cpu,0x75d940,16,XR_ACCESS_READ);
+    const uint8_t *bound=xr_vector_span(cpu,0x41aa34,16,XR_ACCESS_READ);
+    if(!s||!units||!bound||xr_ram_scalar_read(s,4))return false;
+    for(unsigned i=0;i<16;i+=4)
+        if(xr_ram_scalar_read(units+i,4)||
+           xr_ram_scalar_read(s+16+i,4)!=xr_ram_scalar_read(bound+i,4))return false;
+    uint8_t *stack=xr_vector_span(cpu,sp-20,20,XR_ACCESS_WRITE);
+    if(!stack)return false;
+    uintptr_t off=stack-t->memory->ram;
+    if((off<0x75de40&&off+20>0x75d2a0)||(off<0x41aa44&&off+20>0x41aa34))return false;
+    xr_ram_scalar_write(stack,4,t->edi);
+    xr_ram_scalar_write(stack+4,4,t->esi);
+    xr_ram_scalar_write(stack+8,4,cpu->seh_ebp);
+    xr_ram_scalar_write(stack+12,4,t->ebx);
+    xr_ram_scalar_write(stack+16,4,t->ecx);
+    t->frame.eax=xr_ram_scalar_read(s+28,4);
+    t->frame.esp=sp+4;
+    return true;
+}

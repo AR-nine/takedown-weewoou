@@ -74,6 +74,7 @@ extern bool td_inline_ready(CPUContext *);
 
 
 
+extern bool td_material_ready(CPUContext*);
 extern bool td_arrays_ready(CPUContext*);
 extern bool td_arrays(CPUContext*,uint32_t,uint32_t);
 extern uint32_t td_inline(CPUContext*,uint32_t,uint32_t);
@@ -355,6 +356,17 @@ int main(void){
         thread.frame.esp=FRAME+12;put(0x35fb50,1);
         check(!td_arrays_ready(&cpu)&&thread.frame.esp==FRAME+12);
         put(0x35fb50,0);
+    }
+    put(0x75db60,0);
+    for(unsigned i=0;i<4;i++){put(0x75d940+4*i,0);put(0x75db70+i*4,i+1);put(0x41aa34+4*i,i+1);}
+    for(unsigned i=0;i<4;i++){
+        thread.frame.esp=FRAME;thread.ecx=i+10;
+        put(0x75d940+4*i,1);
+        check(!td_material_ready(&cpu)&&thread.frame.esp==FRAME);
+        put(0x75d940+4*i,0);put(0x41aa34+4*i,0);
+        check(!td_material_ready(&cpu)&&thread.frame.esp==FRAME);
+        put(0x41aa34+4*i,i+1);
+        check(td_material_ready(&cpu)&&thread.frame.esp==FRAME+4&&thread.frame.eax==4&&get(FRAME-4)==i+10);
     }
     for(unsigned n=256;n<4096;n+=257){
         setup(RING,0);thread.ebx=DEVICE;
