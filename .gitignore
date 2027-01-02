@@ -125,3 +125,5 @@ wiiu_cache/
 
 !/tools/report_routes.py
 !/tools/check_release.py
+
+!/tools/prune_build.py
