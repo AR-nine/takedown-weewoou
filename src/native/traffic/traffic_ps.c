@@ -9,12 +9,17 @@ void sub_001A6860(void){
     if((int32_t)MEM_READ32(edx+16)<=0){
         MEM_WRITE8(edi,255);eax=0;
     }else{
-        MEM_WRITE8(edi,MEM_READ8(pos));
-        unsigned next=(MEM_READ8(pos)+1)&255;
+        /* A store of the cursor to the same byte is idempotent.
+         * Retain the second load on MMIO or non-canonical mappings. */
+        unsigned old=MEM_READ8(pos);
+        MEM_WRITE8(edi,old);
+        unsigned next=((pos>=4096 && pos<XR_KERNEL_DATA_BASE &&
+                        edi>=4096 && edi<XR_KERNEL_DATA_BASE ? old:MEM_READ8(pos))+1)&255;
         MEM_WRITE8(pos,next);
         PUSH32(esp,ebx);
         unsigned count=MEM_READ32(MEM_READ32(slot)+16);
-        edx=next<count?next:count?next%count:0;
+        /* The common rollover equals the limit exactly. */
+        edx=next<count?next:next==count?0:count?next%count:0;
         POP32(esp,ebx);
         MEM_WRITE8(pos,edx);
         if(!MEM_READ32(slot))MEM_WRITE8(edi,255);
