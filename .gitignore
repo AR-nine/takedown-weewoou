@@ -111,3 +111,4 @@ wiiu_cache/
 !/src/native/physics/chassis_ps.c
 !/src/native/physics/tires_ps.c
 !/src/native/physics/broadphase_ps.c
+!/src/native/physics/impact_ps.c

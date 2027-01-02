@@ -38,6 +38,20 @@ static void setup_dispatch(unsigned va,unsigned k) {
         }
         return;
     }
+    if(va==0x10A9D0){
+        thread.frame.edx=0x68000;thread.ecx=0x69000;
+        put(SP+4,0x6a000);put(SP+8,0x8020+k);
+        put(0x3b1d9c,0x40800000);
+        for(unsigned i=0;i<2;i++){
+            unsigned body=0x68000+i*4096;
+            put(body+0x204,body+0x300);put(body+0x208,k+i);
+            for(unsigned j=0;j<16;j++){
+                put(body+0x70+4*j,(k+j+i)*0x1111);
+                put(body+0x300+4*j,(i&&j==12)?0x3f000000+k*0x400000:0);
+            }
+        }
+        return;
+    }
     if(va==0x116e0||va==0x1295b0){
         thread.frame.eax=0x68000;
         thread.ecx=va==0x116e0?0x68000:0x68100;
@@ -201,6 +215,7 @@ static void dispatch_cases(unsigned va){
 }
 
 static void dispatch_suite(void) {
+    dispatch_cases(0x10A9D0);
     dispatch_cases(0x10ABC0);
     dispatch_cases(0xFF0E0);
     dispatch_cases(0x121C00);

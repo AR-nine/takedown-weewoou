@@ -1,7 +1,6 @@
 /* The contact dispatcher uses the squared translation gap before
  * entering the detailed pair test. Preserve the unordered branch. */
-void sub_0010ABC0(void){
-    XR_RECOMP_CONTEXT();
+TD_NATIVE_ENTRY(0010ABC0){
     PUSH32(esp,g_ebp);
     unsigned frame=esp;
     g_ebp=g_seh_ebp=frame;
