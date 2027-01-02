@@ -10,8 +10,7 @@
 
 enum Phase { BOOT, INTRO, MENU, CAR, TUTORIAL, LOAD, DRIVE };
 static atomic_uint phase, displayed;
-static bool manual;
-static int owner=-1;
+#include "td_takeover.h"
 
 void td_pilot_open(const char *name) {
     if (!strcasecmp(name,"englis30.xmv") || !strcasecmp(name,"cri_rw30.xmv") ||
@@ -30,14 +29,6 @@ void __wrap_xr_telemetry_heartbeat(uint64_t pcm,unsigned frames,unsigned shown,b
     __real_xr_telemetry_heartbeat(pcm,frames,shown,done,final);
     td_stop_report();
 }
-
-static void td_take(int pad,uint32_t buttons,float x,float y,float u,float v) {
-    if (buttons || x*x+y*y>0.01f || u*u+v*v>0.01f) {
-        manual=true;
-        owner=pad;
-    }
-}
-#define TD_CAPTURE(p,s) td_take(p,(s).trigger|(s).hold,(s).leftStick.x,(s).leftStick.y,(s).rightStick.x,(s).rightStick.y)
 
 static bool td_pilot(uint8_t *out) {
 #ifdef TD_PILOT_CHECK

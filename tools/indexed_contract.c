@@ -3,6 +3,7 @@
 #include "recomp_types.h"
 #include "xr_indexed_draw.h"
 #include "../src/video_native.h"
+#include "../src/td_takeover.h"
 #include "../src/native/td_particles.h"
 #include <whb/proc.h>
 #include <whb/sdcard.h>
@@ -162,6 +163,25 @@ int main(void){
         check(!!binding.ptr==(i==0||i==3||i==6));
     }
     mem.page_protect[DEVICE>>12]=4;
+    {
+        KPADStatus pad={.extensionType=WPAD_EXT_CORE};
+        pad.acc.y=.06f;td_kpad_take(0,&pad,0);check(!manual);
+        pad.acc.y=-.5f;td_kpad_take(0,&pad,0);check(manual&&owner==0);
+        td_take(-1,1,0,0,0,0);check(manual&&owner==0);
+        manual=false;
+        pad=(KPADStatus){.extensionType=WPAD_EXT_NUNCHUK};
+        pad.nunchuk.stick.x=.3f;td_kpad_take(1,&pad,0);check(manual&&owner==1);
+        manual=false;td_kpad_take(1,&pad,WPAD_BUTTON_Z);check(manual);
+        manual=false;
+        pad=(KPADStatus){.extensionType=WPAD_EXT_CLASSIC};
+        pad.classic.rightTrigger=.25f;td_kpad_take(2,&pad,0);check(manual&&owner==2);
+        manual=false;pad.classic.rightTrigger=0;
+        td_kpad_take(2,&pad,WPAD_CLASSIC_BUTTON_A);check(manual);
+        manual=false;
+        pad=(KPADStatus){.extensionType=WPAD_EXT_PRO_CONTROLLER};
+        pad.pro.rightStick.y=.75f;td_kpad_take(3,&pad,0);check(manual&&owner==3);
+        manual=false;td_take(-1,1,0,0,0,0);check(manual&&owner==-1);
+    }
     /* At t=10 and life=2, the open interval (8,10) is live.
      * Vary the first live lane and confirm the exact quartet boundary. */
     enum { EMITTER=0x40000, PARAM=0x51000, STACK=0x52000 };

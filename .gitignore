@@ -116,3 +116,4 @@ wiiu_cache/
 !/src/native/physics/suspension_ps.c
 !/src/native/traffic/traffic_ps.c
 !/src/native/traffic/rival_ai.c
+!/src/td_takeover.h
