@@ -232,6 +232,14 @@ int main(void){
     put(BOX+8,0x7fc00000);check(!td_rear_include(&cpu,BOX,1));
     put(BOX+8,0xc1200000);
     td_rear_end(&cpu);check(!td_rear_include(&cpu,BOX,1));
+    extern bool hal_xr_rear_repeat(void);
+    td_rear_pose(&cpu);
+    check(hal_xr_rear_heading()==0x8001&&hal_xr_rear_repeat());
+    check(!td_rear_include(&cpu,BOX,8));
+    td_rear_pose(&cpu);
+    check(hal_xr_rear_heading()==0x8001&&!hal_xr_rear_repeat());
+    check(td_rear_include(&cpu,BOX,8));
+    td_rear_end(&cpu);
     put(FRAME+32,0x7fc00000);
     td_rear_pose(&cpu);check(!hal_xr_rear_heading());
     put(0x64b38c,0);td_rear_pose(&cpu);check(!hal_xr_rear_heading());

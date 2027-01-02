@@ -9,6 +9,7 @@ static struct {
     float x,z,dx,dz;
 } rear_walk;
 static atomic_uint rear_heading, rear_xyz[3];
+static atomic_bool rear_repeat;
 
 bool hal_xr_rear_enabled(void) {
 #if defined(TD_DRC_REAR) || defined(TD_SYNTHETIC)
@@ -31,7 +32,13 @@ void td_rear_end(CPUContext *cpu) {
 }
 
 void td_rear_pose(CPUContext *cpu) {
+    /* Only the race pass calls this entry. An interrupted walk or a
+     * missing pose must re-prime the auxiliary camera on the next pass. */
+    static bool next_repeat;
+    bool repeat=next_repeat;
+    next_repeat=false;
     td_rear_end(cpu);
+    atomic_store_explicit(&rear_repeat,false,memory_order_relaxed);
     atomic_store_explicit(&rear_heading,0,memory_order_release);
     if(!hal_xr_rear_enabled())return;
     XrMemory *ram=cpu->thread->memory;
@@ -60,8 +67,14 @@ void td_rear_pose(CPUContext *cpu) {
         unsigned bits;memcpy(&bits,&pos[k],4);
         atomic_store_explicit(&rear_xyz[k],bits,memory_order_relaxed);
     }
-    atomic_store_explicit(&rear_walk.owner,cpu,memory_order_release);
+    if(!repeat)atomic_store_explicit(&rear_walk.owner,cpu,memory_order_release);
+    next_repeat=!repeat;
+    atomic_store_explicit(&rear_repeat,repeat,memory_order_relaxed);
     atomic_store_explicit(&rear_heading,packed,memory_order_release);
+}
+
+bool hal_xr_rear_repeat(void) {
+    return atomic_load_explicit(&rear_repeat,memory_order_relaxed);
 }
 
 uint32_t hal_xr_rear_heading(void) {
