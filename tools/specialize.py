@@ -729,6 +729,36 @@ def main(src, out):
                     "34289bff9da2ccfdf0c1cdb4cd5e2de5958a967b98975a63bd3556fd6c6e5e90"):
                 raise ValueError("Changed geometry ABI, try -NoHle")
             unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
+        sig = "void sub_0034E9A0(void)\n{\n"
+        if sig in unit:
+            original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+            if hashlib.sha256(original.encode()).hexdigest() != (
+                    "b04acb74b42a1e0417bc481308df72627aab3ebc942e5e0a4411142009876d0b"):
+                raise ValueError("Unknown D3D combiner constant ABI")
+            # A zero XOR nibble means this stage references the changed
+            # constant. Walk only matches in ascending FIFO order.
+            patched = original
+            for bank in (0, 1):
+                start = patched.index("    _fa =", patched.index(
+                    ("ecx ^ MEM_READ32(edi * 4" if not bank else "ecx ^ MEM_READ32(ebx + 0xE8")))
+                end = patched.index("    ebx = MEM_READ32(ebp + -4);" if not bank else
+                                    "    ecx = MEM_READ32(edi * 4", start)
+                assert patched[start:end].count("MEM_WRITE32(eax,") == 8
+                patched = patched[:start] + f"""
+    {{
+        uint32_t m = ecx | (ecx >> 1);
+        m = ~(m | (m >> 2)) & 0x11111111u;
+        while (m) {{
+            unsigned off = __builtin_ctz(m) + {32 * bank};
+            MEM_WRITE32(0x35FB80u + off, esi);
+            MEM_WRITE32(eax, 0x40A60u + off);
+            MEM_WRITE32(eax + 4, esi);
+            eax += 8;
+            m &= m - 1;
+        }}
+    }}
+""" + patched[end:]
+            unit = unit.replace(sig + original, sig + patched)
         if chunk in (2, 17):
             unit = display(unit, chunk)
         if chunk == 86:
