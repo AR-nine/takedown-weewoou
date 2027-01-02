@@ -19,3 +19,37 @@ void sub_000FF0E0(void){
     MEM_WRITEF(edx+12,xmm0.f[0]);
     esp=frame+8;
 }
+
+/* Angle between two directions, including the live x87 stack slots.
+ * The angular response consumes degrees and rounds atan2 to single first. */
+void sub_000FF160(void){
+    XR_RECOMP_CONTEXT();
+    PUSH32(esp,g_ebp);
+    unsigned frame=esp;
+    g_ebp=g_seh_ebp=frame;
+    esp=(frame&~15u)-48;
+    RecompXmm axis[2]={XMM_MEM(eax),XMM_MEM(ecx)};
+    for(unsigned j=0;j<2;j++){
+        RecompXmm p=td_dot_product_lanes(axis[j],axis[j]);
+        float inv=1.f/sqrtf((p.f[0]+p.f[1])+p.f[2]);
+        if(!j)xmm4=XMM_SHUFFLE(p,p,0x4e);
+        else xmm3=XMM_SHUFFLE(p,p,0x4e);
+        p.f[0]=inv;
+        MEM_WRITEF(esp+12,inv);
+        XMM_STORE(esp+32-16*j,td_dot_product_lanes(axis[j],XMM_SHUFFLE(p,p,0)));
+    }
+    eax=esp+16;ecx=esp+32;edx=esp+12;
+    PUSH32(esp,0xff204);
+    sub_000FF0E0();
+    float cosine=xmm0.f[0];
+    xmm1=xmm0;
+    xmm1.f[0]=cosine*cosine;
+    float sine=sqrtf(MEM_READF(0x3b168c)-xmm1.f[0]);
+    MEM_WRITEF(esp+12,cosine);MEM_WRITEF(esp+8,sine);
+    double arc=atan2((double)cosine,(double)sine);
+    g_fp_stack[(g_fp_top+7)&7]=arc;
+    g_fp_stack[(g_fp_top+6)&7]=sine;
+    MEM_WRITEF(esp+4,(float)arc);
+    xmm0=XMM_SCALAR((MEM_READF(0x39a25c)-(float)arc)*MEM_READF(0x395d78));
+    esp=frame+8;
+}
