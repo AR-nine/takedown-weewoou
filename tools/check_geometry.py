@@ -19,7 +19,7 @@ def f32(value):
     return struct.unpack(">f", bytes.fromhex(value))[0]
 
 
-def check(path, mode, dual=False, resume=False, frustum=False):
+def check(path, mode, dual=False, resume=False, frustum=False, wave2=False):
     # Use a single, ordered local log. Missing UDP messages make a network
     # capture unsuitable for asserting that every counter was reported.
     groups = {"drive": [], "impact": [], "after": []}
@@ -43,6 +43,15 @@ def check(path, mode, dual=False, resume=False, frustum=False):
                 seen.add("track")
             if event in ("nv2a_walk_rejected", "nv2a_draw_rejected", "mem_fault"):
                 raise ValueError(f"{event} at line {number}")
+            if wave2 and event in ("td_tempo", "archive_hit", "gx2_list"):
+                fields = dict(re.findall(r"(\w+)=([^\s]+)", data))
+                if event == "td_tempo":
+                    if start is not None and int(fields["source_frames"]) > 0:
+                        require(fields["hz"] == "44100" and fields["active_milli"] == "1000",
+                                f"unexpected active music rate at {number}")
+                        seen.add("tempo")
+                elif int(fields["hits"]) > 0 and int(fields["bytes"]) > 0:
+                    seen.add(event)
             if event not in ("td_pilot", "td_camera", "td_projection", "gx2_hd", "nv2a_worker",
                              "gx2_rear", "gx2_aperture", "td_radio_resume", "gx2_batch",
                              "gx2_quad_variant", "gx2_aux", "gx2_rear_hold",
@@ -140,6 +149,8 @@ def check(path, mode, dual=False, resume=False, frustum=False):
         expected |= {"mesh", "deformation"}
     if mode == "final":
         expected.add("arena")
+    if wave2:
+        expected |= {"tempo", "archive_hit", "gx2_list"}
     if dual or frustum:
         expected |= {"aperture", "rear", "batch1", "scene_matrix", "mirror"}
     if frustum:
@@ -173,8 +184,9 @@ if __name__ == "__main__":
     cli.add_argument("--dual", action="store_true", help="require scene matrix order, TV crop, DRC mirror, rear preview and inline batches")
     cli.add_argument("--resume", action="store_true", help="require voice motion after a camera exit")
     cli.add_argument("--frustum", action="store_true", help="require dual output, single-frame reuse and painted geometry inside the rear frustum")
+    cli.add_argument("--wave2", action="store_true", help="check list reuse, archive prefetch hits and active 44.1 kHz tempo")
     args = cli.parse_args()
     try:
-        check(args.log, args.mode, args.dual, args.resume, args.frustum)
+        check(args.log, args.mode, args.dual, args.resume, args.frustum, args.wave2)
     except (ValueError, KeyError, OSError, ZeroDivisionError, struct.error) as exc:
         sys.exit(f"Invalid run: {exc}")
