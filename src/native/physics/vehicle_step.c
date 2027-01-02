@@ -168,11 +168,24 @@ static void td_step_pool(CPUContext *_xr_cpu,uint32_t manager){
         ecx=MEM_READ32(manager+0xe6c80+4*n);
         eax=0;
         if((int32_t)ecx>0){
-            ecx=manager+start[n]+0x1353;
-            do{
+            /* Fixed pools end before the external pointer table. No
+             * callback runs while clearing them, so only reread counts
+             * on the alias-capable path. Retain the final register image. */
+            unsigned first=start[n]+0x1353;
+            unsigned end=n==2?0xe6b80:start[n+1];
+            unsigned count=ecx,delta=stride[n];
+            ecx=manager+first;
+            if(manager>=4096 && manager<=XR_KERNEL_DATA_BASE-0xe6c90 &&
+               count<=1+(end-first-1)/delta){
+                edx=count;
+                do{
+                    MEM_WRITE8(ecx,0);
+                    eax++;ecx+=delta;
+                }while(eax<count);
+            }else do{
                 MEM_WRITE8(ecx,0);
                 edx=MEM_READ32(manager+0xe6c80+4*n);
-                eax++;ecx+=stride[n];
+                eax++;ecx+=delta;
             }while((int32_t)eax<(int32_t)edx);
         }
     }
