@@ -7,6 +7,17 @@ static void setup_dispatch(unsigned va,unsigned k) {
     put(SP,0xdeadbeef);
     put(0x62000,0);
     put(DIRTY,DIRTY); put(DIRTY+4,DIRTY);
+    if(va==0x116e0||va==0x1295b0){
+        thread.frame.eax=0x68000;
+        thread.ecx=va==0x116e0?0x68000:0x68100;
+        put(SP+4,k==6?0x68000:k==7?0x68200:0x68300);
+        put(SP+8,0x68200);
+        for(unsigned i=0;i<16;i++){
+            put(0x68000+4*i,0x3f000000+((k+i)*123411u));
+            put(0x68200+4*i,0xbf800000-((k+2*i)*21787u));
+            if(i<4)put(0x68100+4*i,0x40000000+(i+k)*10013u);
+        }
+    }
     if(va==0x1a20f0){
         enum { T=0x68000, VIEW=0x69000, META=0x6a000, VT=0x6c000, REC=0x6f000 };
         thread.ebx=T;
@@ -147,6 +158,8 @@ static void dispatch_cases(unsigned va){
 }
 
 static void dispatch_suite(void) {
+    dispatch_cases(0x000116E0);
+    dispatch_cases(0x001295B0);
     dispatch_cases(0x1e0650); dispatch_cases(0x1e1450);
     dispatch_cases(0x1e14d0); dispatch_cases(0x1e1530);
     dispatch_cases(0x1e15e0); dispatch_cases(0x1e1630);
