@@ -52,6 +52,54 @@ def native_geometry(path):
         print(event, "race sample delta", last - first)
 
 
+def packet_routes(path, minimum=1980):
+    """Reject missing samples, idle renderers, or even one scalar END."""
+    start = previous = None
+    racing = False
+    runs = spans = None
+    with path.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            if line.startswith("telemetry=td_pilot phase=6 "):
+                racing = True
+            if not line.startswith(("telemetry=gx2_runs ", "telemetry=gx2_spans ",
+                                    "telemetry=pb_routes ", "telemetry=pb_origin ",
+                                    "telemetry=pb_overflow ")):
+                continue
+            if line.startswith(("telemetry=pb_origin ", "telemetry=pb_overflow ")):
+                raise ValueError("scalar END or audit overflow: " + line.strip())
+            values = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", line)}
+            if line.startswith("telemetry=gx2_runs "):
+                runs = values
+                continue
+            if line.startswith("telemetry=gx2_spans "):
+                spans = values
+                continue
+            flip = values["flips"]
+            if flip != (previous[0] if previous else 0) + 60:
+                raise ValueError(f"missing packet interval at {flip}")
+            if not runs or not spans or runs["flips"] != flip or spans["flips"] != flip:
+                raise ValueError(f"incomplete packet evidence at {flip}")
+            if values["scalar_draws"] or values["legacy_mesh"]:
+                raise ValueError(f"legacy draw at {flip}")
+            sample = (flip, values["tagged_mesh"], values["folded_batches"],
+                      runs["triangles"], runs["strips"], runs["quads"],
+                      runs["lines"], runs["packets"], runs["empty"],
+                      spans["submitted"], spans["cube"])
+            if previous and any(a < b for a, b in zip(sample, previous)):
+                raise ValueError(f"packet counters decreased at {flip}")
+            previous = sample
+            if racing and not start:
+                start = sample
+    if not start or previous[0] - start[0] < minimum:
+        raise ValueError("insufficient measured race flips")
+    delta = [a - b for a, b in zip(previous, start)]
+    if min(delta) <= 0:
+        raise ValueError(f"inactive packet route: {delta}")
+    print(f"race flips={start[0]}..{previous[0]} scalar_draws=0 legacy_mesh=0 "
+          f"tagged={delta[1]} tri_strip_quad_line={sum(delta[3:7])} empty={delta[8]} "
+          f"split={delta[9]} split_cube={delta[10]}")
+
+
 def contracts(folder, native=False):
     with (folder / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -94,7 +142,11 @@ if __name__ == "__main__":
                         help="add the per-shader sampling check, including sampled rear VS activity")
     parser.add_argument("--native", action="store_true",
                         help="require pre-gather cache hits, topology reuse and CPU1 snapshots")
+    parser.add_argument("--packets", action="store_true",
+                        help="require 1980 race flips and zero legacy draw submissions")
     args = parser.parse_args()
+    if args.packets:
+        packet_routes(args.race)
     if args.native:
         native_geometry(args.race)
     contracts(args.reports, args.native)
