@@ -247,8 +247,8 @@ bool td_arrays(CPUContext *cpu,uint32_t sp,uint32_t cursor) {
 static uint32_t packed_inline(CPUContext *cpu,uint32_t frame,uint32_t cursor,
                               uint32_t ready) {
     if(cpu->df || frame<4096+60 || frame>UINT32_MAX-24)return 0;
-    uint8_t *stack=xr_vector_span(cpu,frame-60,84,XR_ACCESS_READ);
-    if(!stack || !xr_vector_span(cpu,frame-60,84,XR_ACCESS_WRITE))return 0;
+    uint8_t *stack=xr_vector_span(cpu,frame-60,84,XR_ACCESS_READ|XR_ACCESS_WRITE);
+    if(!stack)return 0;
     uint8_t *fp=stack+60;
     unsigned device=ready?ready:get32(fp-20),caller=get32(fp+4),prim=get32(fp+8),n=get32(fp+12);
     if((!ready && device!=cpu->thread->esi) || device>UINT32_MAX-0xc58 ||
@@ -262,7 +262,7 @@ static uint32_t packed_inline(CPUContext *cpu,uint32_t frame,uint32_t cursor,
     if(!stride || stride>64 || get32(layout+12)!=stride ||
        n*stride>2047 || source<4096 || (source&3) ||
        source<get32(fp+16) || source>UINT32_MAX-4*n*stride)return 0;
-    unsigned size=n*stride*4,bytes=size+20;
+    unsigned words=n*stride,size=words*4,bytes=size+20;
     XrMemory *mem=cpu->thread->memory;
     const uint8_t *src=xr_ram_read_span(mem,source,size);
     uint8_t *dev,*out=live_span(cpu,device,cursor,bytes,&dev);
@@ -271,11 +271,14 @@ static uint32_t packed_inline(CPUContext *cpu,uint32_t frame,uint32_t cursor,
        intersects(dev,0xc58,stack,84) || intersects(stack,84,out,bytes) ||
        intersects(stack,84,src,size) || intersects(stack,84,mem->ram+0x35fb48,12) ||
        intersects(out,bytes,mem->ram+0x35fb48,12))return 0;
-    unsigned meta=xr_mesh_meta(4+n*stride,prim,n);
+    unsigned meta=xr_mesh_meta(4+words,prim,n);
     put32(out,XR_NATIVE_INLINE_TAG);
     put32(out+4,meta);
     put32(out+8,stride);
-    memcpy(out+12,src,size);
+    /* Common XYZRHW, color and UV sprites fit one 32-word copy. */
+    if(words==32)memcpy(out+12,src,128);
+    else if(words==28)memcpy(out+12,src,112);
+    else memcpy(out+12,src,size);
     put32(out+12+size,0);
     put32(out+16+size,~meta);
     /* Preserve the per-call layout fixup and stack/ECX on entry to
@@ -299,7 +302,7 @@ static uint32_t packed_inline(CPUContext *cpu,uint32_t frame,uint32_t cursor,
         put32(fp-36,0x34fd97);
         t->ebp=cpu->seh_ebp=frame;
     }
-    if(n*stride>=128) {
+    if(words>=128) {
         /* 0034FCF0 aligns to 32 bytes then moves 16 dwords per MMX
          * burst. Its live register image excludes the scalar tail. */
         unsigned prefix=(0u-(cursor+12))&31u;
