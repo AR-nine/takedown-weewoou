@@ -319,6 +319,15 @@ int main(void){
               get(DEVICE)>start+4&&xr_native_view(mem.ram+start+4,(get(DEVICE)-start-4)/4,&record)&&
               record.indices==n&&record.primitive==6&&!memcmp(record.pairs[0],mem.ram+SOURCE,n*2));
     }
+    for(unsigned j=0;j<8;j++){
+        setup(RING+4*j,123);
+        thread.frame.esp=FRAME+4;
+        put(FRAME+4,0x001d7d29);put(FRAME+20,0x001ad324);
+        put(DEVICE+0x20,42);put(DEVICE+0x1c,13);put(0x35fb50,0x40000020);
+        check(td_indexed_ready(&cpu)&&get(RING+4*j)==XR_NATIVE_MESH_TAG&&
+              get(DEVICE+0x20)==42&&get(0x35fb50)==0x40000020);
+    }
+    put(DEVICE+0x20,0);put(DEVICE+0x1c,0);put(0x35fb50,0);
     static const unsigned route[]={0x31d19,0x31e00,0x3b02e,0x1ebe1f,0x327f0,0x1e66ff,0x1f55e9};
     for(unsigned j=0;j<sizeof route/sizeof *route;j++){
         setup(RING,123);

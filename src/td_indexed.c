@@ -61,7 +61,7 @@ static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early
         global=xr_vector_span(cpu,0x35fb48,12,XR_ACCESS_READ);
         /* Only skip 00359040 when its dirty mask, stream rebind and
          * FVF paths are all inert. Bits 31 and 5 pass through unchanged. */
-        if(!global || (get32(global+8)&0x7fffffdfu))return 0;
+        if(!global || (get32(global+8)&0x3fffffdfu))return 0;
         device=get32(global);
     } else {
         device=get32(sp+12);
@@ -71,7 +71,10 @@ static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early
     const unsigned flags=get32(dev+8);
     if(early) {
         cursor=get32(dev);
-        if((flags&0x1804) || get32(dev+0x1c)!=get32(dev+0x20) ||
+        /* 00359066 exits before the FVF comparison for prebound
+         * sectors (bit 30), including stale dev+20 values. */
+        if((flags&0x1804) ||
+           (!(get32(global+8)&0x40000000u)&&get32(dev+0x1c)!=get32(dev+0x20)) ||
            get32(dev+4)>UINT32_MAX-0x200u ||
            (uint64_t)cursor+0x824 >= (uint64_t)get32(dev+4)+0x200 ||
            /* The entire device header was checked on one page above. */
