@@ -55,13 +55,20 @@ static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early
     uint8_t *sp=stack+below-20;
     const uint8_t *global=NULL;
     uint32_t device;
+    uint8_t *clear_dirty=NULL;
     const unsigned dev_size=early?36:12;
     if(early) {
         if(!td_renderer_entry(get32(sp+24),get32(sp+40)))return 0;
         global=xr_vector_span(cpu,0x35fb48,12,XR_ACCESS_READ);
         /* Only skip 00359040 when its dirty mask, stream rebind and
          * FVF paths are all inert. Bits 31 and 5 pass through unchanged. */
-        if(!global || (get32(global+8)&0x3fffffdfu))return 0;
+        if(!global)return 0;
+        unsigned dirty=get32(global+8);
+        if((dirty&0x3fffff8fu)||((dirty&0x40)&&!(dirty&0x40000000u)))return 0;
+        if(dirty&0x50){
+            clear_dirty=xr_vector_span(cpu,0x35fb50,4,XR_ACCESS_WRITE);
+            if(!clear_dirty)return 0;
+        }
         device=get32(global);
     } else {
         device=get32(sp+12);
@@ -113,6 +120,7 @@ static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early
        intersects(dev,dev_size,src,2*n) || intersects(dev,dev_size,stack,stack_size) ||
        (global && (intersects(global,early?12:4,out,bytes+8) ||
                    intersects(global,early?12:4,stack,stack_size))))return 0;
+    if(clear_dirty && intersects(clear_dirty,4,src,2*n))return 0;
     DrawTail t={cursor+before_tail,base+4*(prefix+middle),tail,middle};
 #ifdef TD_RACE_CHECK
     if(early && atomic_load(&samples[wide])<8)return 0;
@@ -158,6 +166,9 @@ static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early
         /* Recreate the live frame left by 00350000 and its inert
          * 00359040 stream check, including the frameless SEH link. */
         XrGuestThread *thread=cpu->thread;
+        /* Commit the 00359040 dirty-bit clear only after every
+         * possible fallback. It must remain visible to the next pass. */
+        if(clear_dirty)put32(clear_dirty,get32(global+8)&~0x50u);
         put32(stack,thread->edi);
         put32(stack+4,thread->ebx);
         put32(stack+16,0x0035001bu);

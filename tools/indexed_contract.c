@@ -335,8 +335,11 @@ int main(void){
         put(FRAME+4,j>=5?route[j]:0x001d7d29);
         put(FRAME+20,j>=5?0:route[j]);
         put(DEVICE+8,0x20);
+        put(0x35fb50,j&1?0x40000050u:0x10u);
         check(td_indexed_ready(&cpu)&&thread.frame.eax==0x820&&thread.frame.edx==0x20&&
               get(RING)==XR_NATIVE_MESH_TAG&&!memcmp(mem.ram+RING+8,mem.ram+SOURCE,246));
+        check(get(0x35fb50)==(j&1?0x40000000u:0u));
+        put(0x35fb50,0);
         setup(RING,123);
         thread.frame.esp=FRAME+4;
         put(FRAME+4,j>=5?route[j]:0x001d7d29);put(DEVICE+8,4);
