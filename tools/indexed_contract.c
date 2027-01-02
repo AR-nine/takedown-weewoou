@@ -74,6 +74,7 @@ extern bool td_inline_ready(CPUContext *);
 
 
 
+extern bool td_arrays_ready(CPUContext*);
 extern bool td_arrays(CPUContext*,uint32_t,uint32_t);
 extern uint32_t td_inline(CPUContext*,uint32_t,uint32_t);
 extern uint8_t *td_points_begin(CPUContext*,uint32_t);
@@ -344,6 +345,16 @@ int main(void){
               packet.arg==4&&packet.count==count&&packet.prim==1);
         check(!xr_native_batch(get(RING),mem.ram+RING+4,span-1,&packet));
         put(end-4,0);check(!xr_native_batch(get(RING),mem.ram+RING+4,span,&packet));
+    }
+    for(unsigned k=0;k<8;k++){
+        setup(RING,0);thread.frame.esp=FRAME+12;thread.ebx=0xab;
+        put(0x35fb50,0);put(DEVICE+28,1);put(DEVICE+32,1);
+        put(FRAME+12,0x001d7d49);put(FRAME+16,6);put(FRAME+20,2);put(FRAME+24,4+256*k);
+        check(td_arrays_ready(&cpu)&&get(RING)==XR_NATIVE_ARRAY_TAG&&
+              thread.frame.esp==FRAME+28&&thread.ebx==0xab&&get(FRAME+8)==0xab);
+        thread.frame.esp=FRAME+12;put(0x35fb50,1);
+        check(!td_arrays_ready(&cpu)&&thread.frame.esp==FRAME+12);
+        put(0x35fb50,0);
     }
     for(unsigned n=256;n<4096;n+=257){
         setup(RING,0);thread.ebx=DEVICE;

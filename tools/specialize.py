@@ -707,6 +707,14 @@ def main(src, out):
             patched = scene.replace(start, pose).replace(end, end + "\n    td_rear_end(_xr_cpu);")
             unit = unit.replace(sig + scene, proto + sig + patched)
         if chunk == 19:
+            sig = "void sub_001D7D30(void)\n{\n"
+            original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+            if unit.count(sig) != 1 or hashlib.sha256(original.encode()).hexdigest() != (
+                    "ed98b1f532c98ce09b04c3059df1951d4e213aa661b11dc9b80372185b681700"):
+                raise ValueError("Changed array draw wrapper")
+            call = "RECOMP_ABI_CALL(0x0034FF30u, sub_0034FF30);"
+            patched = original.replace(call, "if (!td_arrays_ready(_xr_cpu)) { " + call + " }")
+            unit = unit.replace(sig + original, "extern bool td_arrays_ready(CPUContext *);\n" + sig + patched)
             sig = "void sub_001D7D50(void)\n{\n"
             original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
             if unit.count(sig) != 1 or hashlib.sha256(original.encode()).hexdigest() != (

@@ -242,6 +242,33 @@ bool td_arrays(CPUContext *cpu,uint32_t sp,uint32_t cursor) {
     return true;
 }
 
+/* Rx non-indexed wrapper, after the material barrier and before D3D.
+ * Preserve the successful device prologue's stack footprint for SEH. */
+bool td_arrays_ready(CPUContext *cpu){
+    XrGuestThread *t=cpu->thread;
+    unsigned top=t->frame.esp;
+    if(top<4096+24)return false;
+    const uint8_t *global=xr_vector_span(cpu,0x35fb48,12,XR_ACCESS_READ);
+    if(!global||(get32(global+8)&0x7fffffdfu))return false;
+    unsigned device=get32(global);
+    uint8_t *stack=xr_vector_span(cpu,top-24,40,XR_ACCESS_READ|XR_ACCESS_WRITE);
+    const uint8_t *dev=xr_vector_span(cpu,device,36,XR_ACCESS_READ);
+    if(!stack||!dev||get32(stack+24)!=0x001d7d49||get32(dev+28)!=get32(dev+32)||
+       intersects(stack,40,dev,0xc58)||intersects(stack,40,global,12))return false;
+    unsigned cursor=get32(dev);
+    const uint8_t *block=xr_ram_read_span(t->memory,cursor,84);
+    if(!block||intersects(stack,40,block,84))return false;
+    unsigned saved=t->ebx;
+    t->ebx=device;
+    bool ok=td_arrays(cpu,top-12,cursor);
+    t->ebx=saved;
+    if(!ok)return false;
+    put32(stack,0x0034ff41);put32(stack+4,device);put32(stack+8,0);
+    put32(stack+12,t->edi);put32(stack+16,t->esi);put32(stack+20,saved);
+    t->frame.esp=top+16;
+    return true;
+}
+
 /* One live reservation, including long packed HUD and smoke strips.
  * Scatter layouts and multi-PUT packets stay on the device path. */
 static uint32_t packed_inline(CPUContext *cpu,uint32_t frame,uint32_t cursor,
