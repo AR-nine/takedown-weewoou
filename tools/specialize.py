@@ -642,7 +642,14 @@ def main(src, out):
     out.mkdir(parents=True, exist_ok=True)
     emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
     draws = (src / "recomp_0094.c").read_text(encoding="utf-8")
-    emit(out / "recomp_0094.c", nonindexed(indexed(draws)))
+    def instrument(unit):
+        for va, slot in (("000171A0",3), ("00351A30",4), ("00351BD0",4)):
+            signature = f"void sub_{va}(void)\n{{\n"
+            if signature in unit:
+                unit = unit.replace(signature, '#include "native/td_phase.h"\n' + signature +
+                                    f"    TD_PHASE({slot});\n", 1)
+        return unit
+    emit(out / "recomp_0094.c", instrument(nonindexed(indexed(draws))))
     includes = ['#include "recomp_funcs.h"\nextern void td_renderer_mesh(void); extern void td_vehicle_mesh(CPUContext *);\n']
     checks = []
     # Generate independent reference functions only in the private tree.
@@ -765,6 +772,7 @@ def main(src, out):
             unit = display(unit, chunk)
         if chunk == 86:
             unit = video(unit, out)
+        unit = instrument(unit)
         emit(out / name, unit)
     dispatch_kernels(includes, fixtures, originals)
     emit(out / "td_kernels.inc", "".join(includes))

@@ -1,3 +1,8 @@
+#include "td_phase.h"
+#ifdef TD_NATIVE_FIXTURE
+#undef TD_TIMED
+#define TD_TIMED(slot,expr) do{expr;}while(0)
+#endif
 /* Internal dispatch uses the attached context. Retain the public entry
  * and the original call frame for guest returns, exceptions and profiling. */
 #define TD_NATIVE_ENTRY(id) \

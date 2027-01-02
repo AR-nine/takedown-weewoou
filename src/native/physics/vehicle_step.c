@@ -348,7 +348,7 @@ TD_NATIVE_ENTRY(00110AF0){
         edi=manager+0xe6c90;
         do{
             PUSH32(esp,manager); eax=edi;
-            PUSH32(esp,0x110df9);TD_NATIVE_CALL(00111CD0);
+            PUSH32(esp,0x110df9);TD_TIMED(1,TD_NATIVE_CALL(00111CD0));
             eax=MEM_READ32(manager+0xe9c90);
             esi++;edi+=48;
         }while((int32_t)esi<(int32_t)eax);
