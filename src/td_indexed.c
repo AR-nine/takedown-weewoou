@@ -204,11 +204,10 @@ static uint8_t *live_span(CPUContext *cpu,unsigned device,unsigned cursor,
     if((cursor|device)&3u || cursor<4096 || cursor>UINT32_MAX-bytes ||
        device<4096 || device>UINT32_MAX-0xc58)return NULL;
     const uint8_t *global=xr_vector_span(cpu,0x35fb48,4,XR_ACCESS_READ);
-    uint8_t *d=xr_vector_span(cpu,device,12,XR_ACCESS_READ);
+    uint8_t *d=xr_vector_span(cpu,device,12,XR_ACCESS_READ|XR_ACCESS_WRITE);
     if(!global || get32(global)!=device || !d || get32(d)!=cursor ||
        (get32(d+8)&0x1804) || get32(d+4)>UINT32_MAX-0x200 ||
-       cursor+bytes>=get32(d+4)+0x200 ||
-       !xr_vector_span(cpu,device,12,XR_ACCESS_WRITE))return NULL;
+       cursor+bytes>=get32(d+4)+0x200)return NULL;
     XrMemory *mem=cpu->thread->memory;
     uint8_t *out=xr_ram_span(mem,cursor,bytes);
     if(!out || out+bytes>mem->ram+XR_KERNEL_DATA_BASE ||
@@ -319,6 +318,8 @@ static uint32_t packed_inline(CPUContext *cpu,uint32_t frame,uint32_t cursor,
     /* Common XYZRHW, color and UV sprites fit one 32-word copy. */
     if(words==32)memcpy(out+12,src,128);
     else if(words==28)memcpy(out+12,src,112);
+    else if(words==24)memcpy(out+12,src,96);
+    else if(words==16)memcpy(out+12,src,64);
     else memcpy(out+12,src,size);
     put32(out+12+size,0);
     put32(out+16+size,~meta);
@@ -411,7 +412,8 @@ uint32_t td_points_end(uint8_t *dst,uint32_t start,uint32_t past,unsigned runs) 
     put32(dst,XR_NATIVE_INLINE_TAG);
     put32(dst+4,meta);
     put32(dst+8,4);
-    memset(dst+12+16*n,0,4*runs);
+    /* The reserve includes at most four run separators. */
+    for(unsigned k=0;k<runs;k++)put32(dst+12+16*n+4*k,0);
     put32(dst+4*words,~meta);
     return start+4*words+4;
 }
