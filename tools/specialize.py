@@ -29,6 +29,7 @@ MATH = {"00031E10": "native/graphics/td_automesh",
 # Native dispatchers have recursive guest callbacks. Their synthetic fixtures
 # compare complete guest side effects without invoking an external callback twice.
 DISPATCH = {
+    "00110AD0": (10, "5685192b746adc919a3212300ec1610fe3fcb84a0188ed59bb378390179e3a62"),
     "001A6610": (15, "790b3012b52183091e4cdaea4ea5f3ae29e30a7382926a121180182652820c38"),
     "001A4150": (15, "3a87ce57e8dfe51f9c10e69c0e5b4cc052f930d3be60a25b48ccfef04ad47dea"),
     "001A6860": (15, "207239de49fbca018f7de5c1481eb401fa9c03ddc848d916cee522b8e3c64847"),
@@ -597,10 +598,28 @@ def dispatch_kernels(includes, fixtures, originals):
     fixtures.append('    default: return false;\n    }\n}\n')
 
 
+def contact_sort(unit):
+    # Only specialize the audited comparator target in these two sort loops.
+    # Preserve both the synthetic return address and arbitrary user comparators.
+    for va, count, digest in (
+        ("00243450", 1, "c7ad84debc955600ea1824cf88ab4b26efa763734b40e77a5a04975e55ed3476"),
+        ("002434C0", 8, "60895ca2edcfa9257516bfd691e4f14b719abb092f40ac21afca90ba4f3427a2"),
+    ):
+        sig = f"void sub_{va}(void)\n{{\n"
+        body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+        call = "RECOMP_ICALL_SAFE_AT(_icall_target,"
+        if hashlib.sha256(body.encode()).hexdigest() != digest or body.count(call) != count:
+            raise ValueError(f"Changed sort ABI {va}")
+        direct = "if (_icall_target == 0x110AD0u) sub_00110AD0(); else "
+        unit = unit.replace(sig + body, sig + body.replace(call, direct + call))
+    return unit
+
+
 def main(src, out):
     if out.resolve().is_relative_to(Path(__file__).resolve().parents[1]) or out.resolve() == src.resolve():
         raise ValueError("Use a private build directory outside the repository and input tree")
     out.mkdir(parents=True, exist_ok=True)
+    emit(out / "recomp_0027.c", contact_sort((src / "recomp_0027.c").read_text(encoding="utf-8")))
     emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
     draws = (src / "recomp_0094.c").read_text(encoding="utf-8")
     emit(out / "recomp_0094.c", nonindexed(indexed(draws)))
@@ -617,7 +636,7 @@ def main(src, out):
     project = (Path(__file__).resolve().parents[1] / "CMakeLists.txt").read_text(encoding="utf-8")
     selected = re.search(r"foreach\(chunk\s+([0-9\s]+)\)", project)
     expected_chunks = sorted(set(CHUNKS.values()))
-    linked = sorted(expected_chunks + [12, 94])  # radio and draw patches above
+    linked = sorted(expected_chunks + [12, 27, 94])  # radio and draw patches above
     if not selected or sorted(map(int, selected.group(1).split())) != linked:
         raise ValueError(f"Update CMake HLE chunk selection to {linked}")
     for chunk in expected_chunks:

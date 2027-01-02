@@ -130,6 +130,13 @@ static void setup_dispatch(unsigned va,unsigned k) {
         mem.ram[0x498d80+k]=0x10;put(SP+4,1);put(SP+8,k&1);
         return;
     }
+    if(va==0x110AD0){
+        const unsigned values[]={0,0x80000000,0x3f800000,0xbf800000,
+            0x7f800000,0xff800000,0x7fc00000,0x40000000};
+        put(SP+4,0x68000);put(SP+8,0x68100);
+        put(0x68000,values[k]);put(0x68100,values[(k+1)&7]);
+        return;
+    }
     if(va==0x116e0||va==0x1295b0){
         thread.frame.eax=0x68000;
         thread.ecx=va==0x116e0?0x68000:0x68100;
@@ -293,6 +300,7 @@ static void dispatch_cases(unsigned va){
 }
 
 static void dispatch_suite(void) {
+    dispatch_cases(0x110AD0);
     dispatch_cases(0x1A6610);
     dispatch_cases(0x1A4150);
     dispatch_cases(0x1A6860);

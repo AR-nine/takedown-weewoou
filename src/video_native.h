@@ -5,8 +5,9 @@ typedef struct { uint32_t base; uint8_t *ptr; } TdPage;
 
 static inline TdPage td_page(CPUContext *cpu, uint32_t sp) {
     uint32_t base=sp & ~4095u;
-    uint8_t *p=xr_vector_span(cpu,base,4096,XR_ACCESS_WRITE);
-    if (p && !xr_vector_span(cpu,base,4096,XR_ACCESS_READ)) p=NULL;
+    /* One coherent page-protection load for both rights. This helper
+     * also backs the per-draw material and texture queues. */
+    uint8_t *p=xr_vector_span(cpu,base,4096,XR_ACCESS_READ|XR_ACCESS_WRITE);
     return (TdPage){base,p};
 }
 

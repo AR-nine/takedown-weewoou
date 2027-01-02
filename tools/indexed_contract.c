@@ -2,6 +2,7 @@
  * odd U16 tail and spans crossing page boundaries. No title data. */
 #include "recomp_types.h"
 #include "xr_indexed_draw.h"
+#include "../src/video_native.h"
 #include "../src/native/td_particles.h"
 #include <whb/proc.h>
 #include <whb/sdcard.h>
@@ -154,6 +155,13 @@ int main(void){
     WHBProcInit();
     if(!xr_memory_init(&mem))return 1;
     thread.memory=&mem;thread.edi=0xdeadbeef;cpu.thread=&thread;
+    const unsigned char rights[]={0,1,2,4,0x10,0x20,0x40};
+    for(unsigned i=0;i<sizeof rights;i++){
+        mem.page_protect[DEVICE>>12]=rights[i];
+        TdPage binding=td_page(&cpu,DEVICE+8);
+        check(!!binding.ptr==(i==0||i==3||i==6));
+    }
+    mem.page_protect[DEVICE>>12]=4;
     /* At t=10 and life=2, the open interval (8,10) is live.
      * Vary the first live lane and confirm the exact quartet boundary. */
     enum { EMITTER=0x40000, PARAM=0x51000, STACK=0x52000 };

@@ -61,3 +61,14 @@ void sub_00109040(void){
     POP32(esp,edi);POP32(esp,esi);
     esp=frame+12;
 }
+
+/* 110AF0 sorts eight-byte entries by the first float. The guest returns
+ * +1 on both equal and unordered inputs, not the usual qsort zero. */
+void sub_00110AD0(void){
+    XR_RECOMP_CONTEXT();
+    unsigned second=MEM_READ32(esp+8);
+    ecx=MEM_READ32(esp+4);
+    xmm0=XMM_SCALAR(MEM_READF(second));
+    eax=xmm0.f[0]>MEM_READF(ecx)?UINT32_MAX:1;
+    esp+=4;
+}
