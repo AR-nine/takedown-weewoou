@@ -133,3 +133,9 @@ wiiu_cache/
 !/src/native/graphics/hud_renderer.c
 !/src/native/graphics/particle_renderer.c
 !/src/native/td_phase.h
+
+# Local benchmarks and recovery archives stay outside the source distribution.
+/dual16/
+/retired-*.zip
+/regression-*/
+/iteration-*.log

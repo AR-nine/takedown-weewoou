@@ -1,4 +1,4 @@
-"""Dry-run by default. Only generated files from the pre-9916 build layout."""
+"""Dry-run by default. Archive verified generated transcripts and stale build artifacts."""
 import argparse
 from pathlib import Path
 import hashlib
@@ -10,7 +10,7 @@ def digest(p):
     return hashlib.sha256(p.read_bytes()).digest()
 
 
-def candidates(build):
+def candidates(build, cycle=False):
     work = build / "dual16"
     roots = [build, work, *(work / s for s in (
         "before9916", "before9816", "before9732", "before-9412", "before-latte-9323"))]
@@ -19,6 +19,14 @@ def candidates(build):
             continue
         if folder.resolve() != folder or (folder / ".git").exists():
             raise ValueError(folder)
+    if cycle:
+        for p in work.glob("*.txt"):
+            match = re.fullmatch(r"(apu|conn|ninja|runtime|nt)(100[0-2]\d)\.txt", p.name)
+            if not match or not 10002 <= int(match[2]) <= 10027:
+                continue
+            if p.is_file() and not p.is_symlink() and p.read_bytes().startswith(b"ninja: Entering"):
+                yield p
+        return
     seen = {}
     for folder in roots[2:]:
         for p in folder.glob("lib*.a"):
@@ -46,15 +54,17 @@ def candidates(build):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--archive-and-remove", action="store_true")
+    cli.add_argument("--cycle", action="store_true",
+                     help="only compiler transcripts for local runs 10002 to 10027")
     args = cli.parse_args()
     build = Path(__file__).resolve().parents[2] / "build-td-port"
     if not (build / "CMakeCache.txt").is_file():
         raise SystemExit("missing configured port build")
-    paths = sorted(candidates(build))
+    paths = sorted(candidates(build, args.cycle))
     print(len(paths), "files,", sum(p.stat().st_size for p in paths), "bytes")
     if not args.archive_and_remove or not paths:
         return
-    archive = build / "retired-pre9916.zip"
+    archive = build / ("retired-10027.zip" if args.cycle else "retired-pre9916.zip")
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as z:
         for p in paths:
             z.write(p, p.relative_to(build).as_posix())
