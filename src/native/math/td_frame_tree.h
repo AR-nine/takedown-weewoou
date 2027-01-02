@@ -32,8 +32,10 @@ static inline void td_frame_affine(CPUContext *_xr_cpu) {
         xmm7=td_ps_op(TD_PS_MUL_LEFT,XMM_SHUFFLE(row[2],row[2],j*85),xmm1);
         col[j]=td_vec_ADD(td_vec_ADD(l,xmm6),xmm7);
     }
-    edx=MEM_READ32(ebx+12);
-    edx&=MEM_READ32(ecx+12);
+    /* No writes occur between the paired matrix loads and the mask
+     * reduction. Reuse their fourth lanes, including NaN payloads. */
+    edx=rows?source[0].u[3]:MEM_READ32(ebx+12);
+    edx&=span?row[0].u[3]:MEM_READ32(ecx+12);
     xmm0=td_ps_interleave(0,col[0],col[1]);
     xmm1=td_ps_interleave(2,col[0],col[1]);
     xmm5=col[2];
