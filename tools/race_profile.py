@@ -48,6 +48,8 @@ def profile(lines, limit=1000, timed=True, after_impact=False, impact_only=False
         if (after_impact or impact_only) and not impact:
             continue
         ranks = row.get("top10", "")
+        if not timed and ranks != "off":
+            raise ValueError("Production timing requires top10=off for every selected window")
         if timed and ranks == "off":
             raise ValueError("Requires a separate XR_PROFILE_TOP10=1 build")
         windows += 1
