@@ -76,6 +76,18 @@ static inline int read_s16(const uint8_t *p){
 static inline void mix_span(int32_t *dst,const uint8_t *src,const int16_t *ima,
                             unsigned n,unsigned ch,uint32_t phase,uint32_t step,
                             int gl,int gr){
+    /* Unit-rate SFX already have one source frame per AX sample.
+     * The caller clips n at the loop, block and page boundaries. */
+    if(step==(1u<<21)){
+        for(unsigned i=0;i<n;i++){
+            unsigned k=i*ch;
+            int left=ima?ima[k]:read_s16(src+2*k);
+            int right=ch==1?left:(ima?ima[k+1]:read_s16(src+2*k+2));
+            dst[2*i]+=left*gl/32768;
+            dst[2*i+1]+=right*gr/32768;
+        }
+        return;
+    }
     if(ch==1&&gl==gr){
         for(unsigned i=0;i<n;i++,phase+=step){
             unsigned k=phase>>21;
