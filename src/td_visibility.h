@@ -82,9 +82,18 @@ TD_VIS_BODY(001AD5E0) {
 #endif
                     SET_LO8(g_ebx,1);
                 }
-                g_eax = MEM_READ32(g_edi+0x88);
-                g_ecx = MEM_READ32(g_edi+0x84);
-                g_edx = MEM_READ32(g_edi+0x80);
+                /* Fetch the current sector draw descriptor only after
+                 * the material callback. Keep the special-page ABI. */
+                const uint8_t *packet=xr_vector_span(_xr_cpu,g_edi+0x80,12,XR_ACCESS_READ);
+                if(packet){
+                    g_eax=xr_ram_scalar_read(packet+8,4);
+                    g_ecx=xr_ram_scalar_read(packet+4,4);
+                    g_edx=xr_ram_scalar_read(packet,4);
+                }else{
+                    g_eax=MEM_READ32(g_edi+0x88);
+                    g_ecx=MEM_READ32(g_edi+0x84);
+                    g_edx=MEM_READ32(g_edi+0x80);
+                }
                 PUSH32(g_esp,g_eax);
                 PUSH32(g_esp,g_ecx);
                 PUSH32(g_esp,g_edx);
