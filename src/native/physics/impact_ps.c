@@ -15,10 +15,15 @@ void sub_0010A9D0(void){
         MEM_WRITE32(dst,MEM_READ32(body+0x208));
         unsigned basis=MEM_READ32(body+0x204);
         if(k)edx=basis;else esi=basis;
-        for(unsigned j=0;j<8;j++){
-            unsigned pos=j<4?basis+j*16:body+0x30+j*16;
-            xmm0=XMM_MEM(pos);
-            XMM_STORE(dst+0x30+j*16,xmm0);
+        /* Two contiguous runs, keeping the same forward alias order. */
+        for(unsigned pass=0;pass<2;pass++){
+            unsigned pos=pass?body+0x70:basis;
+            unsigned out=dst+0x30+pass*64;
+#pragma GCC unroll 4
+            for(unsigned j=0;j<4;j++){
+                xmm0=XMM_MEM(pos+j*16);
+                XMM_STORE(out+j*16,xmm0);
+            }
         }
     }
     PUSH32(esp,0x10aac7);
@@ -45,9 +50,9 @@ void sub_00109040(void){
         RecompXmm a1=XMM_SCALAR(MEM_READF(src+4));
         RecompXmm a2=XMM_SCALAR(MEM_READF(src+8));
         RecompXmm xx=XMM_SHUFFLE(a0,a0,0);
-        RecompXmm yy=td_dot_product_lanes(y,XMM_SHUFFLE(a1,a1,0));
-        RecompXmm zz=td_dot_product_lanes(z,XMM_SHUFFLE(a2,a2,0));
-        RecompXmm result=td_vec_ADD(td_vec_ADD(td_dot_product_lanes(x,xx),yy),zz);
+        RecompXmm yy=td_ps_op(TD_PS_MUL,y,XMM_SHUFFLE(a1,a1,0));
+        RecompXmm zz=td_ps_op(TD_PS_MUL,z,XMM_SHUFFLE(a2,a2,0));
+        RecompXmm result=td_vec_ADD(td_vec_ADD(td_ps_op(TD_PS_MUL,x,xx),yy),zz);
         XMM_STORE(esp+12+16*row,result);
         if(row==1){xmm4=zz;xmm5=yy;xmm6=xx;}
         if(row==2){
