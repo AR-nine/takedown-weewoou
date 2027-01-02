@@ -10,12 +10,19 @@ void sub_000115C0(void){
     MEM_WRITEF(esp+8,xmm0.f[0]);
     PUSH32(esp,esi);
     xmm0=XMM_SHUFFLE(xmm0,xmm0,0);
-    xmm1=td_dot_product_lanes(xmm1,xmm0);
+    xmm1=td_ps_op(TD_PS_MUL,xmm1,xmm0);
     XMM_STORE(ecx,xmm1);
     edx=eax;
-    for(unsigned i=0;i<3;i++)MEM_WRITE32(edx+4*i,MEM_READ32(ecx+4*i));
-    ecx=MEM_READ32(ecx+12);
-    MEM_WRITE32(edx+12,ecx);
+    /* Keep the guest forward-copy semantics for partial overlap. */
+    if(ecx>=4096 && ecx<=XR_KERNEL_DATA_BASE-16 && edx>=4096 &&
+       edx<=XR_KERNEL_DATA_BASE-16 && (edx<=ecx || edx-ecx>=16)){
+        if(edx!=ecx)XMM_STORE(edx,xmm1);
+        ecx=xmm1.u[3];
+    }else{
+        for(unsigned i=0;i<3;i++)MEM_WRITE32(edx+4*i,MEM_READ32(ecx+4*i));
+        ecx=MEM_READ32(ecx+12);
+        MEM_WRITE32(edx+12,ecx);
+    }
     POP32(esp,esi);
     esp=frame+8;
 }
