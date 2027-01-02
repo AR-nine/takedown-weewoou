@@ -19,6 +19,8 @@ static struct {
     uint8_t *au,*last,*history;
 } v;
 
+static bool hardware_frame;
+bool td_movie_hardware(void){return hardware_frame;}
 static void release_video(void){
     td_h264_close();
     if(v.file)fclose(v.file);
@@ -124,6 +126,7 @@ static void remember_first(const uint8_t *data,unsigned bytes){
 
 bool td_decode_picture(uint32_t stream,unsigned w,unsigned h,unsigned config,
                        const uint8_t *data,unsigned bytes,uint8_t *dst[3]){
+    hardware_frame=false;
     if(!data||!bytes||bytes%4||bytes>0x80000)return false;
     uint32_t key=td_video_key();
     if(key!=v.key||stream!=v.stream||w!=v.w||h!=v.h||config!=v.config){
@@ -135,6 +138,15 @@ bool td_decode_picture(uint32_t stream,unsigned w,unsigned h,unsigned config,
             remember_first(data,bytes);
             return td_wmv_frame(stream,w,h,config,data,bytes,dst);
         }
+    }
+    /* Menu playback can rewind without reopening the XMV stream. Only
+     * accept a verified restart, never feed a discontinuous P frame. */
+    if(v.index&&v.pos&&v.index->pic[0].bytes==bytes&&
+       v.index->pic[0].crc==td_xmv_crc(data,bytes)&&
+       (v.index->pic[v.pos].bytes!=bytes||v.index->pic[v.pos].crc!=v.index->pic[0].crc)){
+        uint32_t selected=v.selected;
+        release_video();
+        if(!open_video(selected,w,h,data,bytes)){release_video();td_wmv_reset();}
     }
     if(v.index&&v.pos==1&&(v.index->pic[1].bytes!=bytes||
        v.index->pic[1].crc!=td_xmv_crc(data,bytes))){
@@ -172,13 +184,16 @@ bool td_decode_picture(uint32_t stream,unsigned w,unsigned h,unsigned config,
         memcpy(v.history+v.used,&bytes,4);
         memcpy(v.history+v.used+4,data,bytes);
         v.used+=bytes+4;
+        hardware_frame=true;
         if(++v.pos==v.index->count){
             release_video();
             v.key=0;
         }
         return true;
     }
-    xr_telemetry_note("telemetry=td_video_fallback key=%08x at=%u",key,v.pos);
+    Picture want=v.index->pic[v.pos];
+    xr_telemetry_note("telemetry=td_video_fallback key=%08x at=%u got=%u crc=%08x expected=%u expected_crc=%08x history=%u io=%d",
+        key,v.pos,bytes,td_xmv_crc(data,bytes),want.bytes,want.crc,v.used,ferror(v.file));
     td_wmv_reset();
     for(unsigned i=0;i<v.used;){
         unsigned n;

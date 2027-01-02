@@ -519,12 +519,17 @@ static unsigned td_full_movie(CPUContext *_xr_cpu,uint32_t dst){
         planes[i]=xr_ram_span(mem,addr,size);
         if(!planes[i]||overlaps(out,bytes,planes[i],size))return false;
     }
-    /* Keep the guest RGB surface authoritative. Always populate it
-     * before returning, including when the display reuses this address. */
-    bool parallel=td_movie_rgb(planes,w,h,out,dp);
+    /* Only the 352-line menu uses a sampled movie texture. Full-height
+     * direct scanout and an unconfirmed binding require RGB in guest RAM. */
+    extern bool hal_xr_yuv420_publish(uint32_t,unsigned,unsigned,unsigned,const uint8_t *const *);
+    extern bool hal_xr_yuv420_consumed(unsigned,unsigned);
+    bool sampled=h==352&&td_movie_hardware()&&dp==w*4;
+    bool gpu=sampled&&hal_xr_yuv420_consumed(w,h)&&hal_xr_yuv420_publish(dst,w,h,dp,planes);
+    bool parallel=!gpu&&td_movie_rgb(planes,w,h,out,dp);
+    if(sampled&&!gpu)hal_xr_yuv420_publish(dst,w,h,dp,planes);
     g_eax=16*dp-w*4;
     g_esp=sp+40;
-    return parallel?3:1;
+    return gpu?4:parallel?3:1;
 }
 static void td_video_convert(CPUContext *_xr_cpu){
     uint32_t dst=MEM_READ32(g_esp+32);
