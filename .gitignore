@@ -108,3 +108,4 @@ wiiu_cache/
 !/tools/race_profile.py
 !/src/native/dispatch_fast.c
 !/src/native/graphics/culling_ps.c
+!/src/native/physics/chassis_ps.c
