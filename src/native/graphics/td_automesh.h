@@ -26,8 +26,12 @@ static void fast_00031E10(void) {
     if((int8_t)LO8(g_eax)>0) {
         PUSH32(g_esp,g_ebx);
         g_ebx=0;
+        /* A rejected material cannot run a callback. Keep the mesh
+         * table live until a submitted strip may replace it. */
+        unsigned table=MEM_READ32(g_esi+4);
+        int length=(int8_t)LO8(g_eax);
         do {
-            g_ecx=MEM_READ32(g_esi+4);
+            g_ecx=table;
             g_edx=MEM_READ16(g_ecx+g_ebx+24)&mask;
             g_eax=g_ecx+g_ebx;
             if(g_edx) {
@@ -38,8 +42,10 @@ static void fast_00031E10(void) {
                 PUSH32(g_esp,g_edx);
                 PUSH32(g_esp,0x31e58);
                 TD_AUTO_STRIP();
+                length=MEM_READS8(g_esi);
+                if((int32_t)(g_edi+1)<length)table=MEM_READ32(g_esi+4);
             }
-            g_eax=(uint32_t)(int32_t)MEM_READS8(g_esi);
+            g_eax=(uint32_t)length;
             g_edi++;
             g_ebx+=28;
         } while((int32_t)g_edi<(int32_t)g_eax);
