@@ -1,8 +1,45 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 06d38b7). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with e98fb15). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## Native scene and contact routines
+
+The dispatch table in `tools/specialize.py` now covers 58 entries. The
+latest 28 use the same guest ABI as their translated counterparts.
+
+| Module in `src/native/` | New entries | Work |
+| --- | ---: | --- |
+| `math/scene_vectors.h` | 12 | Lengths, quaternion and frame transforms, vector updates and strided callbacks |
+| `physics/contact_vectors.h` | 10 | Contact state, tangent velocity, bounds and sweep endpoints |
+| `physics/sweep_sort.h` | 2 | Partitioning and sorting short endpoint runs |
+| `graphics/quad_packets.h` | 4 | Three rectangle command variants and list removal |
+
+The sort fast path requires eight-byte endpoints and comparator
+`00110AD0`. It checks the entire RAM span before accessing rows directly.
+Other comparators and unsupported layouts use the translated sort.
+Equal keys keep the guest comparator's ordering, including its unusual
+nonzero result for ties.
+
+The Cemu differential fixture compares guest memory, stack, thread
+state and CPU registers against the translated routines. The 28 entries
+add 264 comparisons, eight per entry plus 40 additional sort cases with
+up to 1,489 records. Callbacks outside the tested group use test doubles.
 
 ## Validation on Cemu 2.6
+
+Run 9311 passed 21,952 checks in 16 suites with the 512 MiB MEM2
+reservation and RGBA8 coverage. Both packages passed all 25 RPX section
+checks. Reopening `crash1.rws` while driving now keeps the LAN pilot in
+drive mode. The release build uses manual input. Both disable Top-10.
+
+The LAN run reached 5,068 presentations and 230,142,579 accepted NV2A
+methods with zero rejects. Music resumed after the impact camera and
+all 12 rear probes included sky. The race averaged 9.59 FPS (11.07
+before the first point draw and 8.59 from then on). Traffic and impact
+timing vary between runs. These results do not establish a hardware
+speedup.
+
+### Earlier baseline
 
 Run 9227 passed 21,684 checks across 16 suites. Both packages passed
 25 RPX section checks each. The adapter suite held 512 MiB of MEM2.
@@ -34,8 +71,8 @@ Run 9225 enabled Top-10 for profiling only. Across 1,003 race frames in complete
 windows the two GPU submission and synchronization sites 00351A30 and
 00351BD0 reported 58.07 ms per frame together. That includes waiting and
 overlaps NV2A work. The contact comparator 00110AD0 appeared 2,784,025
-times. Nine sort call sites now dispatch that target directly and retain
-indirect dispatch for other callbacks. Use the following commands on
+times. The new endpoint sorter inlines that comparison and retains the
+generic path for other callbacks. Use the following commands on
 separate local logs for profile and release-policy checks.
 
 ```sh

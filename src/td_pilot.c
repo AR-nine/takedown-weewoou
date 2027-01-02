@@ -8,18 +8,16 @@
 #include <coreinit/time.h>
 #include "xr_telemetry.h"
 
-enum Phase { BOOT, INTRO, MENU, CAR, TUTORIAL, LOAD, DRIVE };
+#include "td_pilot_phase.h"
 static atomic_uint phase, displayed;
 #include "td_takeover.h"
 
 void td_pilot_open(const char *name) {
-    if (!strcasecmp(name,"englis30.xmv") || !strcasecmp(name,"cri_rw30.xmv") ||
-        !strcasecmp(name,"Titles30.xmv")) phase=INTRO;
-    else if (!strcasecmp(name,"_femain.rws")) phase=MENU;
-    else if (!strcasecmp(name,"CAR1.bgv")) phase=CAR;
-    else if (!strcasecmp(name,"TrD_ENG.xmv")) phase=TUTORIAL;
-    else if (!strcasecmp(name,"crash1.rws")) phase=LOAD;
-    else if (phase==LOAD && (!strcasecmp(name,"ident0.awd") || !strcasecmp(name,"ident1.awd"))) phase=DRIVE;
+    unsigned current=atomic_load(&phase),next;
+    do {
+        next=td_next_phase(current,name);
+        if(next==current)return;
+    } while(!atomic_compare_exchange_weak(&phase,&current,next));
 }
 
 void __real_xr_telemetry_heartbeat(uint64_t,unsigned,unsigned,bool,bool);

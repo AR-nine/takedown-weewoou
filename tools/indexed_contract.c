@@ -4,6 +4,7 @@
 #include "xr_indexed_draw.h"
 #include "../src/video_native.h"
 #include "../src/td_takeover.h"
+#include "../src/td_pilot_phase.h"
 #include "../src/native/td_particles.h"
 #include <whb/proc.h>
 #include <whb/sdcard.h>
@@ -165,6 +166,12 @@ int main(void){
     mem.page_protect[DEVICE>>12]=4;
     {
         KPADStatus pad={.extensionType=WPAD_EXT_CORE};
+        unsigned stage=td_next_phase(CAR,"crash1.rws");
+        check(stage==LOAD);
+        stage=td_next_phase(stage,"ident1.awd");
+        check(stage==DRIVE);
+        check(td_next_phase(stage,"CRASH1.RWS")==DRIVE);
+        check(td_next_phase(stage,"_FEMain.rws")==MENU);
         pad.acc.y=.06f;td_kpad_take(0,&pad,0);check(!manual);
         pad.acc.y=-.5f;td_kpad_take(0,&pad,0);check(manual&&owner==0);
         td_take(-1,1,0,0,0,0);check(manual&&owner==0);
