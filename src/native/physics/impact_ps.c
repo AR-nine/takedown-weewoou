@@ -26,3 +26,38 @@ void sub_0010A9D0(void){
     POP32(esp,esi);
     esp=frame+8;
 }
+
+/* Contact-space matrix product used by the 10A490 impact response.
+ * Evaluate all three rows before publishing any aliased output. */
+void sub_00109040(void){
+    XR_RECOMP_CONTEXT();
+    PUSH32(esp,g_ebp);
+    unsigned frame=esp;
+    g_ebp=g_seh_ebp=frame;
+    esp=(frame&~15u)-56;
+    ecx=MEM_READ32(frame+8);
+    RecompXmm z=XMM_MEM(edx+32),y=XMM_MEM(edx+16),x=XMM_MEM(edx);
+    PUSH32(esp,esi);
+    edx=esp+8;
+    for(unsigned row=0;row<3;row++){
+        unsigned src=ecx+16*row;
+        RecompXmm a0=XMM_SCALAR(MEM_READF(src));
+        RecompXmm a1=XMM_SCALAR(MEM_READF(src+4));
+        RecompXmm a2=XMM_SCALAR(MEM_READF(src+8));
+        RecompXmm xx=XMM_SHUFFLE(a0,a0,0);
+        RecompXmm yy=td_dot_product_lanes(y,XMM_SHUFFLE(a1,a1,0));
+        RecompXmm zz=td_dot_product_lanes(z,XMM_SHUFFLE(a2,a2,0));
+        RecompXmm result=td_vec_ADD(td_vec_ADD(td_dot_product_lanes(x,xx),yy),zz);
+        XMM_STORE(esp+12+16*row,result);
+        if(row==1){xmm4=zz;xmm5=yy;xmm6=xx;}
+        if(row==2){
+            MEM_WRITEF(edx,a0.f[0]);
+            xmm0=zz;xmm1=yy;xmm2=result;xmm3=xx;
+        }
+    }
+    PUSH32(esp,edi);
+    edi=eax;esi=esp+16;ecx=12;
+    xr_recomp_rep_move(4);
+    POP32(esp,edi);POP32(esp,esi);
+    esp=frame+12;
+}
