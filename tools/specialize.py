@@ -591,7 +591,14 @@ def main(src, out):
     originals = {}
     if AUDITED.keys() != CHUNKS.keys():
         raise ValueError("Missing HLE chunk mapping")
-    for chunk in sorted(set(CHUNKS.values())):
+    # Catch duplicate guest/native symbols before compiling the large units.
+    project = (Path(__file__).resolve().parents[1] / "CMakeLists.txt").read_text(encoding="utf-8")
+    selected = re.search(r"foreach\(chunk\s+([0-9\s]+)\)", project)
+    expected_chunks = sorted(set(CHUNKS.values()))
+    linked = sorted(expected_chunks + [12, 94])  # radio and draw patches above
+    if not selected or sorted(map(int, selected.group(1).split())) != linked:
+        raise ValueError(f"Update CMake HLE chunk selection to {linked}")
+    for chunk in expected_chunks:
         name = f"recomp_{chunk:04}.c"
         unit = (src / name).read_text(encoding="utf-8")
         for va, expected in AUDITED.items():

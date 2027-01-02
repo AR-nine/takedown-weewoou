@@ -16,7 +16,9 @@ static inline void put32(uint8_t *p,unsigned v) {
     xr_ram_scalar_write(p,4,v);
 }
 static inline int intersects(const uint8_t *a,unsigned an,const uint8_t *b,unsigned bn) {
-    return a<b ? (uintptr_t)(b-a)<an : (uintptr_t)(a-b)<bn;
+    /* Validated, non-wrapping RAM windows. Both unsigned comparisons
+     * lower to straight-line code even for different aperture aliases. */
+    return ((uintptr_t)b-(uintptr_t)a<an) | ((uintptr_t)a-(uintptr_t)b<bn);
 }
 
 typedef struct {
@@ -48,8 +50,8 @@ static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early
     XrMemory *mem=cpu->thread->memory;
     const unsigned below=early?44:20,stack_size=early?68:40;
     if(frame<4096+below)return 0;
-    uint8_t *stack=xr_vector_span(cpu,frame-below,stack_size,XR_ACCESS_WRITE);
-    if(!stack || !xr_vector_span(cpu,frame-below,stack_size,XR_ACCESS_READ))return 0;
+    uint8_t *stack=xr_vector_span(cpu,frame-below,stack_size,XR_ACCESS_READ|XR_ACCESS_WRITE);
+    if(!stack)return 0;
     uint8_t *sp=stack+below-20;
     const uint8_t *global=NULL;
     uint32_t device;
@@ -64,7 +66,7 @@ static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early
     } else {
         device=get32(sp+12);
     }
-    uint8_t *dev=xr_vector_span(cpu,device,dev_size,XR_ACCESS_READ);
+    uint8_t *dev=xr_vector_span(cpu,device,dev_size,early?(XR_ACCESS_READ|XR_ACCESS_WRITE):XR_ACCESS_READ);
     if(!dev)return 0;
     const unsigned flags=get32(dev+8);
     if(early) {
@@ -72,7 +74,7 @@ static uint32_t submit(CPUContext *cpu,uint32_t frame,uint32_t cursor,bool early
         if((flags&0x1804) || get32(dev+0x1c)!=get32(dev+0x20) ||
            get32(dev+4)>UINT32_MAX-0x200u ||
            (uint64_t)cursor+0x824 >= (uint64_t)get32(dev+4)+0x200 ||
-           !xr_vector_span(cpu,device,12,XR_ACCESS_WRITE) ||
+           /* The entire device header was checked on one page above. */
            intersects(global,12,dev,dev_size))return 0;
     }
     if((cursor&3) || cursor<4096 || get32(dev)!=cursor)return 0;
