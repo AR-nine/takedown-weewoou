@@ -113,3 +113,4 @@ wiiu_cache/
 !/src/native/physics/broadphase_ps.c
 !/src/native/physics/impact_ps.c
 !/src/native/traffic/ai_traffic.c
+!/src/native/physics/suspension_ps.c

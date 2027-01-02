@@ -29,6 +29,7 @@ MATH = {"00031E10": "native/graphics/td_automesh",
 # Native dispatchers have recursive guest callbacks. Their synthetic fixtures
 # compare complete guest side effects without invoking an external callback twice.
 DISPATCH = {
+    "000115C0": (0, "8f4e3b0cd9ea97d724550d6360928049482e61f048870affc448a92098c7ede4"),
     "000FF160": (9, "319a53a701ea31c4d75810abd80f735c3260ca3e3e6d0f0f6398f1a2f54ef6ff"),
     "00011610": (0, "b886bd648d499a93eb0374b0a93129ad1f840f3a7f84d40a073c87e16b6f03b8"),
     "001A75A0": (15, "90aac274809de0863b4cae6522e6396056d0578f83d73de758defc81af6eff1b"),
@@ -55,6 +56,7 @@ DISPATCH = {
 }
 DISPATCH_UNITS = (
     "dispatch_fast.c",
+    "physics/suspension_ps.c",
     "traffic/ai_traffic.c",
     "physics/broadphase_ps.c",
     "physics/impact_ps.c",
