@@ -19,7 +19,7 @@ def f32(value):
     return struct.unpack(">f", bytes.fromhex(value))[0]
 
 
-def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=False):
+def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=False, stop_progress=False):
     # Use a single, ordered local log. Missing UDP messages make a network
     # capture unsuitable for asserting that every counter was reported.
     groups = {"drive": [], "impact": [], "after": []}
@@ -30,6 +30,7 @@ def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=
     start = None
     boots = 0
     paused = exited = False
+    stop_frame = None
     resume_cursor = None
     with path.open(encoding="utf-8", errors="replace") as log:
         for number, line in enumerate(log, 1):
@@ -37,6 +38,11 @@ def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=
             if not line.startswith("telemetry="):
                 continue
             event, _, data = line[10:].partition(" ")
+            if stop_progress and event == "td_stop_wait":
+                fields = dict(re.findall(r"(\w+)=(\S+)", data))
+                if (int(fields["flags"], 16) & int(fields["stop_mask"], 16)
+                        and int(fields["state"], 16) == 0 and int(fields["status"], 16)):
+                    stop_frame = int(last.get("presented", 0))
             if event == "boot" and data.startswith("stage=main.enter"):
                 boots += 1
             if event == "vfs_return" and "crash1.rws" in data.lower() and "status=00000000" in data:
@@ -171,6 +177,12 @@ def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=
     require(expected <= seen, f"missing events {sorted(expected - seen)}")
     for key in ("nv2a_rejected", "pb_rejected", "render_errors", "dropped", "queue_overflow", "underruns"):
         require(int(last[key]) == 0, f"{key}={last[key]}")
+    if stop_progress:
+        end = int(last["presented"])
+        require(start is not None and end - start >= 1000 and end > 1639,
+                "short race for stop recovery check")
+        require(stop_frame is None or end - stop_frame >= 60,
+                f"missing progress after inactive stop at {stop_frame}")
     require(groups["impact"], "no impact interval after race frame 300")
     print(f"{path.name}  presented={last['presented']}  accepted={last['nv2a_accepted']}  "
           f"emitter_calls={last['impacts']}  replay={len(samples)}")
@@ -195,8 +207,10 @@ if __name__ == "__main__":
     cli.add_argument("--frustum", action="store_true", help="require dual output, single-frame reuse and painted geometry inside the rear frustum")
     cli.add_argument("--wave2", action="store_true", help="check list reuse, archive prefetch hits and active 44.1 kHz tempo")
     cli.add_argument("--sky", action="store_true", help="require an in-frustum rear dome with a live atmosphere map")
+    cli.add_argument("--stop-progress", action="store_true",
+                     help="require 1,000 race frames and progress after any stalled inactive stop")
     args = cli.parse_args()
     try:
-        check(args.log, args.mode, args.dual, args.resume, args.frustum, args.wave2, args.sky)
+        check(args.log, args.mode, args.dual, args.resume, args.frustum, args.wave2, args.sky, args.stop_progress)
     except (ValueError, KeyError, OSError, ZeroDivisionError, struct.error) as exc:
         sys.exit(f"Invalid run: {exc}")
