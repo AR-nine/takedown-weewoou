@@ -36,6 +36,23 @@ bool td_renderer_entry(unsigned caller,unsigned pass) {
 bool hal_xr_aux_mirror(void){return true;}
 
 extern bool td_material_ready(CPUContext *);
+/* Mirror the three RW arguments and the device return address with a
+ * single page check. Preserve source registers for both the native
+ * entry and the dirty-device fallback. Never straddle a guard page. */
+bool td_renderer_args(CPUContext *cpu){
+    CPUContext *_xr_cpu=cpu;
+    unsigned sp=g_esp;
+    if(sp<4112u||(sp&3u))return false;
+    uint8_t *p=xr_vector_span(cpu,sp-16,32,XR_ACCESS_READ|XR_ACCESS_WRITE);
+    if(!p)return false;
+    g_eax=xr_ram_scalar_read(p+28,4);
+    g_ecx=xr_ram_scalar_read(p+24,4);
+    g_edx=xr_ram_scalar_read(p+20,4);
+    memcpy(p+4,p+20,12);
+    xr_ram_scalar_write(p,4,0x001d7d29u);
+    g_esp=sp-16;
+    return true;
+}
 #ifndef TD_SYNTHETIC
 extern void sub_001D7040(void);
 extern void sub_00350000(void);
@@ -48,15 +65,15 @@ void td_renderer_mesh(void) {
     XR_RECOMP_CONTEXT();
     PUSH32(g_esp,0x001d7d15u);
     if(!td_material_ready(_xr_cpu))RECOMP_ABI_CALL(0x001d7040u,sub_001D7040);
-    g_eax=MEM_READ32(g_esp+12);
-    g_ecx=MEM_READ32(g_esp+8);
-    g_edx=MEM_READ32(g_esp+4);
-    PUSH32(g_esp,g_eax);
-    PUSH32(g_esp,g_ecx);
-    PUSH32(g_esp,g_edx);
-    /* A prepared sector bypasses the entire D3D entry. Dirty streams,
-     * fences and DMA refill still require the guest device callbacks. */
-    PUSH32(g_esp,0x001d7d29u);
+    if(!td_renderer_args(_xr_cpu)){
+        g_eax=MEM_READ32(g_esp+12);
+        g_ecx=MEM_READ32(g_esp+8);
+        g_edx=MEM_READ32(g_esp+4);
+        PUSH32(g_esp,g_eax);
+        PUSH32(g_esp,g_ecx);
+        PUSH32(g_esp,g_edx);
+        PUSH32(g_esp,0x001d7d29u);
+    }
     if(!td_indexed_ready(_xr_cpu)) {
         RECOMP_ABI_CALL(0x00350000u,sub_00350000);
     }

@@ -369,6 +369,18 @@ int main(void){
         check(!td_arrays_ready(&cpu)&&thread.frame.esp==FRAME+12);
         put(0x35fb50,0);
     }
+    extern bool td_renderer_args(CPUContext *);
+    for(unsigned i=0;i<8;i++){
+        unsigned sp=FRAME+64+i*32;
+        thread.frame.esp=sp;
+        put(sp+4,5);put(sp+8,3*i);put(sp+12,SOURCE+2*i);
+        check(td_renderer_args(&cpu)&&thread.frame.esp==sp-16&&
+              get(sp-16)==0x001d7d29&&get(sp-12)==5&&get(sp-8)==3*i&&
+              get(sp-4)==SOURCE+2*i&&thread.frame.eax==SOURCE+2*i&&
+              thread.ecx==3*i&&thread.frame.edx==5);
+    }
+    thread.frame.esp=0x2004;
+    check(!td_renderer_args(&cpu)&&thread.frame.esp==0x2004);
     put(0x75db60,0);
     for(unsigned i=0;i<4;i++){put(0x75d940+4*i,0);put(0x75db70+i*4,i+1);put(0x41aa34+4*i,i+1);}
     for(unsigned i=0;i<4;i++){
