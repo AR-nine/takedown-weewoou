@@ -271,18 +271,18 @@ int main(void){
               get(DEVICE)>start+4&&xr_native_view(mem.ram+start+4,(get(DEVICE)-start-4)/4,&record)&&
               record.indices==n&&record.primitive==6&&!memcmp(record.pairs[0],mem.ram+SOURCE,n*2));
     }
-    static const unsigned route[]={0x31d19,0x31e00,0x3b02e,0x1ebe1f,0x1e66ff,0x1f55e9};
+    static const unsigned route[]={0x31d19,0x31e00,0x3b02e,0x1ebe1f,0x327f0,0x1e66ff,0x1f55e9};
     for(unsigned j=0;j<sizeof route/sizeof *route;j++){
         setup(RING,123);
         thread.frame.esp=FRAME+4;
-        put(FRAME+4,j>=4?route[j]:0x001d7d29);
-        put(FRAME+20,j>=4?0:route[j]);
+        put(FRAME+4,j>=5?route[j]:0x001d7d29);
+        put(FRAME+20,j>=5?0:route[j]);
         put(DEVICE+8,0x20);
         check(td_indexed_ready(&cpu)&&thread.frame.eax==0x820&&thread.frame.edx==0x20&&
               get(RING)==XR_NATIVE_MESH_TAG&&!memcmp(mem.ram+RING+8,mem.ram+SOURCE,246));
         setup(RING,123);
         thread.frame.esp=FRAME+4;
-        put(FRAME+4,j>=4?route[j]:0x001d7d29);put(DEVICE+8,4);
+        put(FRAME+4,j>=5?route[j]:0x001d7d29);put(DEVICE+8,4);
         check(!td_indexed_ready(&cpu)&&get(DEVICE)==RING);
     }
     XrNativeBatch packet;

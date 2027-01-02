@@ -17,6 +17,7 @@ bool td_renderer_entry(unsigned caller,unsigned pass) {
     switch(pass) {
     /* 00031AB0, both car strip passes, and indexed atomics. */
     case 0x00031d19: case 0x00031e00:
+    case 0x000327f0: /* secondary rigid mesh in 32580 */
     case 0x0003b02e: case 0x001ebe1f:
         return true;
     /* World sectors and reflection visibility. */
@@ -31,7 +32,7 @@ bool td_renderer_entry(unsigned caller,unsigned pass) {
 
 #include "td_rear_cull.h"
 
-/* Keep the GamePad useful before the first complete reflection pass. */
+/* Keep the GamePad useful before the first usable vehicle pose. */
 bool hal_xr_aux_mirror(void){return true;}
 
 #ifndef TD_SYNTHETIC
