@@ -102,3 +102,4 @@ wiiu_cache/
 !/src/native/physics/vehicle_step.c
 !/src/native/physics/contact_step.h
 !/src/native/physics/world_step.h
+!/src/native/traffic/traffic_step.h

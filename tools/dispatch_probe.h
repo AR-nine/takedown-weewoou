@@ -15,6 +15,7 @@ static void td_probe_callback(CPUContext *_xr_cpu,unsigned va,unsigned site) {
     }
     eax=va;
     esp+=4;
+    if(site==0x1a2424){eax=0x6d000;esp+=4;}
     if(site>=0x110ee7u && site<=0x111011u)esp+=4;
 }
 
@@ -45,6 +46,11 @@ static void td_probe_direct(CPUContext *_xr_cpu,unsigned va) {
     case 0x17bb0:
         for(unsigned j=0;j<4;j++)MEM_WRITE32(edi+4*j,j==0?0x68000:0);
         break;
+    case 0x1a3ae0: case 0x1a6b40: case 0x19b890: esp+=8;break;
+    case 0x13e50: eax=0x6d000;esp+=4;break;
+    case 0x19f560: case 0x1a3110: esp+=12;break;
+    case 0x19f1c0: case 0x19e6d0: esp+=4;break;
+    case 0x1a5880: esp+=16;break;
     default: break;
     }
 }

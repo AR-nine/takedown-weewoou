@@ -7,6 +7,32 @@ static void setup_dispatch(unsigned va,unsigned k) {
     put(SP,0xdeadbeef);
     put(0x62000,0);
     put(DIRTY,DIRTY); put(DIRTY+4,DIRTY);
+    if(va==0x1a20f0){
+        enum { T=0x68000, VIEW=0x69000, META=0x6a000, VT=0x6c000, REC=0x6f000 };
+        thread.ebx=T;
+        put(0x73a19c,k%2);put(0x73a1a8,VIEW);
+        put(0x64b38c,REC);put(VIEW,VT);put(VIEW+0x50,META);
+        put(VIEW+0x1920,k==5);put(0x752d80,k==7);
+        put(0x73a1d0,VT);put(0x73c9b0,VT);
+        put(0x73a1d0+0x1358,0x3f800000);put(0x73c9b0+0x1358,0x40000000);
+        put(VT+24,k+2);put(VT+20,0x4000+k);
+        put(T+0x36370,REC);put(T+0x36374,REC);
+        put(T+0x36378,k%2+1);
+        mem.ram[T+0x363bb]=k!=0;
+        mem.ram[T+0x363b9]=k%2;
+        mem.ram[T+0x363bd]=k==6;
+        mem.ram[T+0x363ad]=2;
+        mem.ram[T+0x363af]=1;
+        mem.ram[T+0x363b0]=k&1;
+        mem.ram[T+0x363b8]=k>4;
+        mem.ram[T+0x363ab]=k==3?255:64;
+        put(T+0x362e0,(1u<<k)|0x80000000u);
+        put(T+0x362fc,0xc0000000u);
+        put(T+0x36300,(1u<<k)|1u);
+        put(T+0x3631c,0xc0000000u);
+        put(T+0x127d0+k*0x180+0x10c,1);
+        mem.ram[T+0x2a4d0+75]=1;
+    }
     if(va==0x111cd0){
         enum { HIT=0x68000, LEFT=0x68100, RIGHT=0x68200, A_CAR=0x70000, B_CAR=0x74000 };
         static const unsigned char types[8][2]={{8,1},{3,1},{6,3},{0,1},{1,5},{5,4},{1,1},{2,0}};
@@ -125,6 +151,7 @@ static void dispatch_suite(void) {
     dispatch_cases(0x1e14d0); dispatch_cases(0x1e1530);
     dispatch_cases(0x1e15e0); dispatch_cases(0x1e1630);
     dispatch_cases(0x1e1690);
+    dispatch_cases(0x1a20f0);
     dispatch_cases(0x111cd0); dispatch_cases(0x1aa720);
     dispatch_cases(0x110af0); dispatch_cases(0x114e60);
 }

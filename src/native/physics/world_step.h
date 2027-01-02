@@ -90,7 +90,7 @@ void sub_001AA720(void){
             }
             ecx=world+0x126b50;PUSH32(esp,ecx);
             TD_WORLD(0018E890,0x1aa839);
-            ebx=world+0x4de0;TD_WORLD(001A20F0,0x1aa844);
+            ebx=world+0x4de0;PUSH32(esp,0x1aa844);sub_001A20F0();
             esi=world+0x1265c0;TD_WORLD(0018BC90,0x1aa84f);
             edx=MEM_READ32(world+28);eax=world+0x3c910;
             PUSH32(esp,edx);PUSH32(esp,eax);PUSH32(esp,0x1aa85f);
