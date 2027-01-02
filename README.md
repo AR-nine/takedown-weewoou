@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 783d25a). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 22f3bb3). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Native renderer and two-screen validation
 
@@ -22,6 +22,66 @@ python tools/check_release.py reports race.log --latte --native --packets
 The native check requires measured increases in early cache hits, index
 reuse and CPU1 snapshots during the race. The Latte check samples the
 alternating rear view. Physical controller coverage is separate.
+
+### Shared sector commands and native timings (Cemu 2.6, run 10027)
+
+The LAN pilot drove three runs on crash1.rws. The first two selection
+policies measured 5.75 and 5.90 FPS over the first 1200 race frames.
+The final policy keeps streams below 192 vertices in the shared frame
+arena. A larger eligible mesh is cached when it is first submitted.
+CPU1 records an indexed draw for reuse by the TV and rear cameras.
+Earlier runs, including 9914, are historical comparisons. Traffic and
+impact duration can vary. This is local emulator telemetry.
+
+| Measurement | 9914 | 10027 |
+| --- | ---: | ---: |
+| FPS within the first 1200 race frames | 6.27 | 6.34 |
+| Impact intervals, FPS | 6.48 | 5.73 |
+| Guest CPU, ms/frame | 62.23 | 50.21 |
+| NV2A, ms/frame | 84.34 | 95.27 |
+| Vertex unpack, ms/frame | 29.94 | 42.92 |
+| Vertex submission, ms/frame | 33.69 | 32.46 |
+| GX2, ms/frame | 38.72 | 36.83 |
+| Scalar methods over 1980 flips | 24,890,783 | 23,569,986 |
+| Tagged meshes over 1980 flips | 1,933,063 | 1,867,238 |
+
+The five CPU timers use samples inside the first 1200-frame window.
+Unpack and submission are included in NV2A. Impact FPS uses all
+emitter-active intervals after race frame 300. Race-wide texture
+preparation was 14.23 ms/frame, including 3.30 ms binding. The higher
+unpack cost and lower impact FPS remain open performance regressions.
+
+Run 10027 covered flips 3060–5100 with 1,922,182 tagged meshes, zero
+scalar draw completions and zero legacy indexed meshes. It reached
+5106 presentations and 302,710,011 accepted methods from launch.
+There were no rejected methods, render errors, drops, queue overflows
+or AX underruns. Both camera exits resumed the radio. Active playback
+samples reached 1.000x. TV was 1280x720 and the 854x480 rear view had
+sky and traffic. Physical controllers and console timing still need
+separate validation.
+
+Native material and draw wrappers retain ordered NV2A methods and
+fallback. Latte transforms eligible expanded particle vertices. Particle
+motion still runs on CPU. Scene traversal, physics, collisions and traffic
+use optimized portions of the existing native implementations. This
+release does not replace the entire simulation or the command processor.
+The five td_intervals counters are inclusive. Driver time includes
+work and synchronization, and overlaps rendering. Do not add these
+durations or interpret guest_wait_us as idle CPU time.
+
+The 16 visible Cemu suites passed 22,830 checks. The indexed suite
+reported zero mismatches across 9352 checks. Synthetic tests cover
+512 MiB pressure, repeated allocation, hotplug and XID rumble.
+The live race reported only hc=0. From the port directory run
+
+```powershell
+python tools/check_release.py reports race.log --native --latte --packets --resident
+python tools/check_packages.py ../build-td-port --published ../build-takedown
+```
+
+The second command verifies both published RPX and WUHB files against
+the local build, including section CRCs. Both ship with Top-10 disabled.
+Only the LAN build includes the pilot and manual takeover.
 
 ### Packet submissions on Cemu 2.6 (run 9914)
 
