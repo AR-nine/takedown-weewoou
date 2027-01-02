@@ -54,6 +54,22 @@ static bool database_open(void){
     entries=ok?word(header+4):0;
     if(entries&&entries<=65536)database=malloc(entries*8);
     ok=database&&fread(database,8,entries,f)==entries;
+    /* sub_00190430: 003F7448/58 have four DWORDs each. Their values
+       in the VDB index are file offsets. 003F7444 is an inline DWORD. */
+    assets.slam=(struct SlamTable){0};
+    unsigned loaded=0;
+    for(unsigned i=0;ok&&i<entries;i++){
+        unsigned key=word(database+8*i+4),value=word(database+8*i);
+        if(key==0x415AAE79u){assets.slam.burning=value;loaded|=4;}
+        if(key!=0x94CC99C6u&&key!=0x2D5067ADu)continue;
+        unsigned table=key==0x2D5067ADu;
+        uint8_t data[16];
+        if(value<20+8*entries||value>word(header+16)||word(header+16)-value<16||
+           fseek(f,(long)value,SEEK_SET)||fread(data,1,16,f)!=16)continue;
+        for(unsigned j=0;j<4;j++)assets.slam.types[table][j]=word(data+4*j);
+        loaded|=1u<<table;
+    }
+    assets.slam.valid=loaded==7;
     fclose(f);
     if(!ok)return false;
     for(unsigned i=1;i<entries;i++)
@@ -483,7 +499,23 @@ void load_assets(void){
     }
     if(f)fclose(f);
     circuit();
-    if(database_open())fleet();
+    assets.scoreTiming=false;
+    if(database_open()){
+        /* sub_00190430 registers 003F7408 and 003F740C in Score.cfg. */
+        unsigned found=0;
+        for(unsigned i=0;i<entries;i++){
+            unsigned key=word(database+8*i+4);
+            if(key!=0xEE6A2EEEu&&key!=0x640EA714u)continue;
+            unsigned bits=word(database+8*i);
+            float seconds;
+            memcpy(&seconds,&bits,4);
+            if(!isfinite(seconds)||seconds<0)continue;
+            if(key==0xEE6A2EEEu){assets.noSlamWait=seconds;found|=1;}
+            else {assets.noSlamMin=seconds;found|=2;}
+        }
+        assets.scoreTiming=found==3;
+        fleet();
+    }
     free(database);database=NULL;
     unsigned ready=0;
     for(unsigned i=0;i<assets.playable;i++){

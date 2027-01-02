@@ -1,4 +1,5 @@
 #include "core/engine.h"
+#include "attack.h"
 
 
 static void transition(State *s,Mode m){
@@ -8,6 +9,9 @@ static void transition(State *s,Mode m){
 }
 static void grid(State *s){
     s->runTicks=s->crashes=0;
+    s->raceClock=0;
+    memset(s->pairs,0,sizeof s->pairs);
+    memset(s->attacks,0,sizeof s->attacks);
     memset(s->debris,0,sizeof s->debris);
     for(unsigned i=0;i<CAR_COUNT;i++){
         float start=lap()*(s->course?.16f:.477f);
@@ -16,6 +20,51 @@ static void grid(State *s){
             .speed=i==0||(s->dual&&i==1)?18:i==2?10:i<5?25:13,.boost=.68f,.gear=1,.seed={i+1,s->tick}};
     }
     transition(s,RACE);
+}
+/* Native race adapter for the ordinary (no Slam owner) branch.
+   Never infer event ownership from the sign of a lane impulse. */
+static void history(State *s,unsigned i,unsigned j,bool hit,float dt){
+    struct ContactRecord *r=&s->pairs[i][j];
+    if(hit)r->last=s->raceClock;
+    r->duration=contact_time(r->duration,r->last,s->raceClock,assets.noSlamWait,dt,hit);
+}
+#ifdef NATIVE_LAN
+/* Match the columns used by render/world.c object(). */
+static AttackFrame attack_frame(const State *s,unsigned i){
+    const Car *v=&s->cars[i];
+    Node n=sample(v->s,v->lane);
+    n.center.y+=assets.fleet[vehicle_id(s,i)].radius+v->ride;
+    float yaw=atan2f(n.x,n.z)+v->steer;
+    float x=sinf(yaw),z=cosf(yaw),a=cosf(v->pitch),b=sinf(v->pitch);
+    float c=cosf(v->roll),d=sinf(v->roll);
+    return (AttackFrame){{z*c,d,-x*c},{x*a+z*d*b,-b*c,z*a-x*d*b},n.center};
+}
+#endif
+static void crash_candidates(State *s,unsigned source){
+    if(!assets.scoreTiming||source>=5)return;
+    const Car *a=&s->cars[source];
+    unsigned mask=0;
+    for(unsigned j=0;j<5;j++){
+        if(j==source)continue;
+        const Car *b=&s->cars[j];
+        const struct ContactRecord *r=&s->pairs[source<j?source:j][source<j?j:source];
+        /* A wall can end the tick before the pair loop runs. */
+        float duration=contact_time(r->duration,r->last,s->raceClock,assets.noSlamWait,0,false);
+        AttackPair p={.source=sample(a->s,a->lane).center,.other=sample(b->s,b->lane).center,
+            .duration=duration,.minimum=assets.noSlamMin,.sourceIndex=(int)source,.otherOwner=-1};
+        if(!record_attack(&s->attacks[j][source],p,s->raceClock))continue;
+        mask|=1u<<j;
+#ifdef NATIVE_LAN
+        /* A preview only. The Xbox event owner is not a signed impulse. */
+        unsigned type=attack_type(attack_frame(s,j),attack_frame(s,source));
+        uint32_t normal,super;
+        if(slam_points(&assets.slam,type,false,false,&normal)&&
+           slam_points(&assets.slam,type,true,false,&super))
+            xr_telemetry_note("telemetry=native_attack_preview slot=%u type=%u normal_bp=%u super_bp=%u",
+                              j,type,normal,super);
+#endif
+    }
+    xr_telemetry_note("telemetry=native_candidates source=%u mask=%u",source,mask);
 }
 static void impact(State *s,unsigned i,unsigned j,float wall){
     Car *a=s->cars+i,*b=j<CAR_COUNT?s->cars+j:NULL;
@@ -44,6 +93,7 @@ static void impact(State *s,unsigned i,unsigned j,float wall){
         b->damage=limit(b->damage+impulse/(other*v->tune.v[46]),0,1);
         b->crushX=-dx;b->crushZ=-dz;
     }
+    crash_candidates(s,i);
     s->struck=i;
     s->crashes++;atomic_fetch_add(&hitSerial,1);
     xr_telemetry_note("telemetry=native_contact kind=%s model=%u other=%u closing_cm=%u impulse=%u weights=%u",
@@ -88,6 +138,7 @@ void advance(State *s,Pad p[2]){
     }
     if(++s->runTicks>60*150){transition(s,RESULTS);return;}
     float dt=s->mode==IMPACT?DT*.22f:DT;
+    s->raceClock+=dt;
     for(unsigned j=0;j<40;j++){
         Debris *d=s->debris+j;
         if(d->life<=0)continue;
@@ -139,10 +190,14 @@ void advance(State *s,Pad p[2]){
     if(s->mode!=RACE)return;
     for(unsigned i=0;i<CAR_COUNT;i++)for(unsigned j=i+1;j<CAR_COUNT;j++){
         Car *a=s->cars+i,*b=s->cars+j;
-        if(a->invulnerable||b->invulnerable)continue;
+        bool protectedPair=a->invulnerable||b->invulnerable;
+        bool track=assets.scoreTiming&&j<5;
+        if(protectedPair&&!track)continue;
         const Vehicle *v=assets.fleet+vehicle_id(s,i),*w=assets.fleet+vehicle_id(s,j);
-        if(fabsf(gap(a->s,b->s))>v->hull.front+v->hull.back+w->hull.front+w->hull.back)continue;
-        if(!contact(v,a,w,b))continue;
+        bool hit=fabsf(gap(a->s,b->s))<=v->hull.front+v->hull.back+w->hull.front+w->hull.back
+                 &&contact(v,a,w,b);
+        if(track)history(s,i,j,hit,dt);
+        if(!hit||protectedPair)continue;
         if(i==0||(s->dual&&i==1)){
             impact(s,i,j,0);
             if(s->mode==IMPACT)return;

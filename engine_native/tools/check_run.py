@@ -38,6 +38,7 @@ def check(path):
     require(not events("native_stall") and
             all(r.get("recovered") == "1" for r in events("gx2_fence")) and
             all(r["rc"] == "0" for r in events("native_exit")), "GPU fence or exit")
+    require(not events("gx2_fence_wait"), "unexpected timestamp wait")
     a = events("native_assets")[0]
     require(all(int(a[k]) > 0 for k in ("crash1_rws", "bgd", "sectors", "samples", "hit")),
             "missing headers, scenery or effect sample")
@@ -72,6 +73,25 @@ def check(path):
         require(any(r.get("wheel_hits") == "4" for r in samples), "no four-wheel mesh sample")
         require(any(int(r["boost"]) for r in samples), "missing boost")
         require(any(int(r["slip_milli"]) > 0 for r in samples), "missing slip")
+    # Each LAN preview precedes the candidate mask for that crash. The
+    # contacted car can differ from a candidate from earlier in the race.
+    pending = 0
+    masks = []
+    for row in rows:
+        if row["telemetry"] == "native_attack_preview":
+            slot, kind = int(row["slot"]), int(row["type"])
+            require(0 <= slot < 5 and 0 <= kind < 4, "invalid candidate or type")
+            require(not pending & (1 << slot), "duplicate preview")
+            pending |= 1 << slot
+            require(int(row["normal_bp"]) == (50, 20, 30, 15)[kind] and
+                    int(row["super_bp"]) == (80, 30, 30, 30)[kind], "unexpected C3 score table")
+        elif row["telemetry"] == "native_candidates":
+            require(pending == int(row["mask"]), "missing or unpaired preview")
+            require(not pending & (1 << int(row["source"])), "self candidate")
+            masks.append(pending)
+            pending = 0
+    require(not pending and len(masks) == int(states[-1]["crashes"]), "incomplete candidate trace")
+    print(f"Crashes with candidates: {sum(bool(m) for m in masks)} of {len(masks)}")
     probes = events("native_probes")
     require(probes and int(events("native_surface")[0].get("road_bytes",0)) > 0,
             "no cached four-wheel timing")

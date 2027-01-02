@@ -50,7 +50,16 @@ Takedown rules remain incomplete.
 | `sub_0011ECF0` | 0x0011F593 slide target | Yes, local lane inputs |
 | `sub_00124080` | 0x00124140 length stop, 0x0012420A travel and 0x00124288 force | Yes, local integrator |
 | `sub_0015E550` | Normal-clock camera pitch | Yes, solo race follow view |
-| `sub_00197430` | Attack candidate filter | Host tests only |
+| `sub_00194A80` | Pair contact timers | Ordinary racer contacts |
+| `sub_00197430` | Candidate selection and timestamp/flag writes | No-Slam branch only |
+| `sub_00197F90` | Four geometric attack types | LAN diagnostics only |
+| `sub_001989A0` | Slam BP lookup and flag tests | LAN preview, flag tested on host |
+
+The second crash in the capture demonstrates the distinction. The car
+in contact was slot 2. The prior contact history identified slot 1 as a
+candidate. The preview for that pair read 50 normal or 80 Super Slam
+points from the database. The prototype does not award either amount.
+See [attack checks and limitations](engine_native/README.md#camera-pitch-and-attack-selection).
 
 The [host checks](engine_native/README.md#steering-drift-and-suspension-reference-slices)
 matched 536 steering cases, 536 slide targets, 536 projected directions,
@@ -77,18 +86,20 @@ wheels hit the mesh at tick 190 (boost) and 379 (turn under braking).
 
 | Mode | Frames | Mean FPS | Mean frame time |
 | --- | ---: | ---: | ---: |
-| Menu | 1,489 | 59.51 | 16.803 ms |
-| Garage | 101 | 60.06 | 16.650 ms |
-| Driving | 8,421 | 60.05 | 16.654 ms |
-| Impact | 588 | 59.60 | 16.777 ms |
+| Menu | 1,484 | 59.32 | 16.858 ms |
+| Garage | 101 | 59.93 | 16.687 ms |
+| Driving | 8,410 | 59.94 | 16.684 ms |
+| Impact | 589 | 59.78 | 16.727 ms |
 
-The last paired counters show 9,000 TV draws and 4,500 rear draws.
-Four-wheel queries averaged 7.760 microseconds per vehicle. xemu was
-closed before this run. The earlier 43.03 FPS run had xemu open, so
-the effect of the new index alone is unknown. Wii U timing is untested.
-The internal pixel probe returned zeros. The race, impact and finish
-images are Cemu F12 captures from this run. Menu images are retained
-from the previous build.
+The last sampled counters show 8,880 TV draws and 4,440 rear draws.
+The rear camera averaged about 30 updates per second. Four-wheel
+queries averaged 9.718 microseconds per vehicle. The internal pixel
+probe returned zeros. The menu, driving, impact and finish pairs above
+are unmodified Cemu F12 captures from this run.
+
+This is an emulator result. The preceding build measured 30.92 FPS
+driving and 31.23 FPS during impacts on Wii U. This build has not yet
+been timed on hardware.
 
 ## Reference port
 

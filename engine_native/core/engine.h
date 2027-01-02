@@ -60,6 +60,9 @@ typedef struct {
     uint8_t *shadow,*smoke;
 
     int16_t hit[32768]; unsigned hitCount;
+    float noSlamWait,noSlamMin;
+    bool scoreTiming;
+    struct SlamTable { uint32_t types[2][4],burning; bool valid; } slam;
     bool raceData,gameData;
 } Assets;
 extern Assets assets;
@@ -83,6 +86,10 @@ typedef struct {
     unsigned struck;
     bool dual,crashMode,pilot,reverse,capture;
     Car cars[CAR_COUNT];
+    /* Five race entrants in this grid. Civilian traffic has no race slot. */
+    float raceClock;
+    struct ContactRecord { float duration,last; } pairs[5][5];
+    struct AttackRecord { float stamp; uint8_t cleared,event; } attacks[5][5];
     Debris debris[40];
 } State;
 typedef struct { bool ok,accept,pause,back,change,boost,look; float x,gas,brake,pressure; } Pad;

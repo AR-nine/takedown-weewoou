@@ -191,6 +191,21 @@ def function(addr):
 
 camera = function("0015E550")
 attack = function("00197430")
+history = function("00194A80")
+slam = function("001989A0")
+kind = function("00197F90")
+def arithmetic(va):
+    body = function(va)
+    return body[body.index("    xmm1 = XMM_MEM(eax)"):body.rindex("    esp = ebp;")]
+angle_math = arithmetic("000FF160")
+dot_math = arithmetic("000FF0E0")
+unit_math = arithmetic("00011640")
+# Isolate the return path. Skip the feedback call for type 1.
+# Run the original comparison and SIMD blocks with prepared helper outputs.
+def path_slice(start,end):
+    a=kind.index("loc_0019"+start+":")
+    return kind[a:kind.index(end,a)]
+
 # Only use the ordinary clock branch. The x87 FPATAN stack is separate
 # from the one-register shortcut used by reference_check above.
 h += """
@@ -205,10 +220,40 @@ h += """
 #define CMP_NE(a,b) ((a)!=(b))
 #define CMP_GE(a,b) ((a)>=(b))
 #define CMP_L(a,b) ((a)<(b))
+#define HI8(x) (((x)>>8)&255u)
+#define RECOMP_PARITY8(x) (!__builtin_parity((unsigned char)(x)))
+#define MEM_WRITE8(a,v) (MEM_READ8(a)=(v))
 #define MEM_READS8(a) ((int8_t)MEM_READ8(a))
 #define XMM_ZERO() XMM_SCALAR(0)
 #define XMM_SUB(a,b) reference_sub(a,b)
 static Reg reference_sub(Reg a,Reg b){for(int k=0;k<4;k++)a.f[k]-=b.f[k];return a;}
+#define XMM_STORE(a,r) memcpy(&ram[(a)/4],&(r),sizeof(Reg))
+static float oracle_angle(V a,V b){
+    union {unsigned u;float f;} ram[128]={0};
+    Reg xmm0,xmm1,xmm2,xmm3,xmm4;
+    unsigned eax=128,ecx=160,edx,esp=256;
+    double stack[3];int sp=0;
+    memcpy(&ram[eax/4],&a,sizeof a);
+    memcpy(&ram[ecx/4],&b,sizeof b);
+""" + angle_math[:angle_math.index("    g_ebp")] + """
+    esp-=32;
+    MEM_WRITEF(0,"""+constant(0x3B168C)+""");
+    MEM_WRITEF(4,"""+constant(0x3B16C0)+""");
+""" + dot_math.replace("0x3B168C","0").replace("0x3B16C0","4") + """
+    esp+=32;
+""" + angle_math[angle_math.index("loc_000FF204:"):].replace("MEM_READF(0x39A25C)",constant(0x39A25C)).replace("MEM_READF(0x395D78)",constant(0x395D78)) + """
+    return xmm0.f[0];
+}
+static V oracle_unit(V v){
+    union {unsigned u;float f;} ram[128]={0};
+    Reg xmm0,xmm1,xmm2,xmm3;
+    unsigned eax=128,ecx,esp=256;
+    memcpy(&ram[eax/4],&v,sizeof v);
+    MEM_WRITEF(0,"""+constant(0x3832AC)+""");
+""" + unit_math.replace("0x3832AC","0") + """
+    memcpy(&v,&ram[eax/4],sizeof v);
+    return v;
+}
 static void check_follow_attack(void){
     static union {unsigned u;float f;} ram[0x740000/4];
     unsigned _fa,_fb,_cf,esp=4096,eax=0,ebx=8192,ecx,edx,edi=16384,esi;
@@ -216,7 +261,7 @@ static void check_follow_attack(void){
     double _fca,_fcb;
     Reg xmm0,xmm1,xmm2,xmm3;
 """
-for addr in (0x38994c,0x3b1a08,0x395d78,0x3b1944,0x387c04):
+for addr in (0x38994c,0x3b1a08,0x395d78,0x3b1944,0x387c04,0x3b1698,0x3a2938,0x3b16e0,0x3b1770,0x3a7964,0x3b1da4,0x3b168c,0x39a25c,0x41a798,0x3b1a04):
     h += f"    MEM_WRITEF({addr},{constant(addr)});\n"
 h += """
     for(unsigned k=0;k<64;k++){
@@ -238,6 +283,12 @@ h += """
         AttackPair p={.source={0,2,0},.other={159.f+k%3,2,0},
           .duration=k&4?.2f:.1f,.minimum=.1f,.sourceIndex=1,
           .otherOwner=k&8?1:2,.mode=k&16?3:0,.eventFlag=!!(k&32),.excluded=!!(k&64)};
+        struct AttackRecord expected={-1,9,8};
+        bool selected=record_attack(&expected,p,(float)k);
+        MEM_WRITEF(32768+0x10dc,(float)k);
+        MEM_WRITEF(32768+0x15ac,-1);
+        MEM_WRITE8(32768+0x15c1,9);
+        MEM_WRITE8(32768+0x15c7,8);
         esi=8192;edi=0;ebx=0;
         MEM_WRITE32(esp+8,esi+0x528);
         MEM_WRITEF(esi+0x528,p.duration);
@@ -253,12 +304,88 @@ h += """
         memcpy(&MEM_READF(16384+0x40),&p.source,sizeof(V));
         memcpy(&MEM_READF(32768+0x40),&p.other,sizeof(V));
         xmm2=XMM_SCALAR(MEM_READF(0x3B1944));
-""" + attack[attack.index("loc_00197470:"):attack.index("loc_00197504:")] + """
-        assert(attack_candidate(p));continue;
-loc_0019752A:
+""" + attack[attack.index("loc_00197470:"):attack.index("loc_0019752C:")] + """
 loc_0019752C:
-        assert(!attack_candidate(p));
+        same(expected.stamp,MEM_READF(32768+0x15ac));
+        assert(expected.cleared==MEM_READ8(32768+0x15c1));
+        assert(expected.event==MEM_READ8(32768+0x15c7));
+        assert(selected==(expected.stamp>=0));
     }
+    for(unsigned k=0;k<64;k++){
+        esi=8192;edi=esi+0x528;
+        float last=2,now=2+(k%8)*.25f,duration=(k&8)?.125f:0;
+        float dt=(k&16)?1.f/60:1.f/30;
+        MEM_WRITEF(edi,duration);
+        MEM_WRITEF(edi-24,last);
+        MEM_WRITEF(esi+12,now);
+        MEM_WRITEF(0x3F7408,1);
+        MEM_WRITEF(0x4AE1FC,dt);
+        if(k&32)goto loc_00194C61;
+""" + history[history.index("loc_00194C37:"):history.index("    _fca",history.index("loc_00194C37:"))] + """
+        goto loc_00194C8C;
+""" + history[history.index("loc_00194C61:"):history.index("loc_00194C8C:")] + """
+loc_00194C8C:
+        same(MEM_READF(edi),contact_time(duration,last,now,1,dt,!(k&32)));
+    }
+    for(unsigned k=0;k<128;k++){
+        float speed=(k%8)*10,now=2+((k>>3)%8)*.25f;
+        esi=8192;ebx=16384;
+        MEM_WRITE32(ebx+0x13F4,32768);
+        MEM_WRITE8(32768+0x18FB,!!(k&64));
+        MEM_WRITEF(esi+0x340,0);
+        MEM_WRITEF(esi+12,now);
+        MEM_WRITEF(ebx+0xBC,speed);
+""" + slam[slam.index("loc_00198ABF:"):slam.index("loc_00198B1A:")] + """
+loc_00198B1A:
+        assert(MEM_READ8(esp+0x12)==slam_flag(!!(k&64),0,now,speed));
+    }
+    assert(assets.slam.valid);
+    for(unsigned k=0;k<16;k++){
+        uint32_t points=0;
+        assert(slam_points(&assets.slam,k%4,k&4,k&8,&points));
+        MEM_WRITE32(0x3F7444,assets.slam.burning);
+        for(unsigned i=0;i<4;i++){
+            MEM_WRITE32(0x3F7448+4*i,assets.slam.types[0][i]);
+            MEM_WRITE32(0x3F7458+4*i,assets.slam.types[1][i]);
+        }
+        eax=k%4;
+        MEM_WRITE8(esp+0x13,!!(k&8));
+        if(!(k&4))goto loc_00198B6C;
+""" + slam[slam.index("loc_00198B63:"):slam.index("loc_00198B81:")] + """
+loc_00198B81:
+        assert(points==eax);
+    }
+    unsigned seen=0;
+    for(unsigned k=0;k<256;k++){
+        double stack[3];int sp=0;
+        float yaw=(k%32)*.19634954f;
+        AttackFrame a={{1,0,0},{0,0,1},{0,0,0}};
+        AttackFrame b={{cosf(yaw),0,-sinf(yaw)},{sinf(yaw),0,cosf(yaw)},
+                       {(k&32)?1:-1,(k&128)?.5f:0,(k&64)?4:-4}};
+        V diff={-b.pos.x,-b.pos.y,-b.pos.z};
+        unsigned result=attack_type(a,b);
+        esi=16384;edi=32768;
+        memcpy(&MEM_READF(esi),&a.right,sizeof(V));
+        memcpy(&MEM_READF(esi+32),&a.forward,sizeof(V));
+        memcpy(&MEM_READF(edi),&b.right,sizeof(V));
+        V n=oracle_unit(b.pos);
+        same(attack_angle(b.forward,a.forward),oracle_angle(b.forward,a.forward));
+        same(attack_angle(diff,b.forward),oracle_angle(diff,b.forward));
+        memcpy(&MEM_READF(esp+32),&n,sizeof n);
+        xmm0=XMM_SCALAR(oracle_angle(b.forward,a.forward));
+""" + path_slice("7FB6","loc_00197FC3:") + """
+        xmm0=XMM_SCALAR(oracle_angle(diff,b.forward));
+""" + path_slice("7FEB","loc_00197FFC:") + """
+        eax=1;goto compare_type;
+""" + path_slice("8014","loc_00198025:") + path_slice("804A","loc_00198169:") + """
+        eax=3;goto compare_type;
+loc_00198174: eax=2;goto compare_type;
+loc_0019817F: eax=0;
+compare_type:
+        assert(result==eax);
+        seen|=1u<<result;
+    }
+    assert(seen==15);
 }
 """
 

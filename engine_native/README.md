@@ -268,10 +268,35 @@ The host reference test compares the following slices to local generated C.
   passed 64/64 normal-clock pitch cases. Race follow uses the vehicle
   forward axis and the spring default registered by `sub_00160840`.
   Camera position, boost FOV, shake and the crash view remain unverified.
+* `sub_00194A80`, 0x00194C37 and 0x00194C61 through 0x00194C88,
+  passed 64/64 duration and expiry cases. The runtime samples existing
+  hull contacts between the five race entrants. Civilian traffic has
+  no race slot. The tested database expires an absent contact strictly
+  after one second and requires more than 0.1 seconds of contact.
 * `sub_00197430`, 0x00197470 through 0x0019752C, passed 192/192
-  candidate checks with controlled owner, contact time, distance and
-  exclusion inputs. The race lacks the corresponding contact history
-  and owner slots. This filter stays outside scoring.
+  cases including destination fields +15A8, +15C0 and +15C6.
+  These are a timestamp and two flags. The race uses the ordinary
+  no-owner branch with native race time and sampled positions.
+  The original +5B8 owner event, +134C mode and +18FA exclusion are
+  only available as host fixtures. Masks are provisional.
+* `sub_00197F90` returned matching types for 256/256 transform pairs
+  including all four types. The host oracle uses generated math from
+  `sub_000FF160`, `sub_000FF0E0` and `sub_00011640`. It omits feedback
+  from `sub_00141700`. The LAN preview uses native body transforms.
+* `sub_001989A0`, 0x00198ABF through 0x00198B1A and 0x00198B63
+  through 0x00198B81, matched 128/128 flag cases and 16/16 BP lookups.
+  The two four-entry arrays are at VDB keys 94CC99C6 and 2D5067AD.
+  The inline burning bonus is at 415AAE79. Only the host test supplies
+  the burning flag. The LAN preview reports both unmodified alternatives.
+
+`native_candidates` records eligibility at the time of the prototype crash.
+The original dispatcher also checks the crash object and +18FA, +1920
+and +27D0 before calling `sub_00197680`. Until that state is mapped,
+a preview cannot establish the attacking player or an earned score.
+The original Aftertouch string comparison at 0x0004DFE0 and the camera
+shake registration at 0x001618A3 do not specify per-frame controls.
+The existing BGV weights describe mesh influences. They do not specify
+the original deformation transforms.
 
 Collision impulses, spin, Takedown/Shunt/Slam rules, BGV deformation,
 Aftertouch control, AWD triggering and music transitions have no complete
@@ -286,8 +311,8 @@ remains available if allocation fails. Hit status, height and normal matched
 the previous native query bit for bit across 271,484 probes (1,013 stations,
 67 vehicles, four wheels). This tests regressions against the port only.
 
-Five LAN timing batches of 4,096 four-wheel queries averaged 7.760 us per
-vehicle in Cemu. The slowest batch averaged 8.927 us. Individual worst-case
+Five LAN timing batches of 4,096 four-wheel queries averaged 9.718 us per
+vehicle in Cemu. The slowest batch averaged 13.153 us. Individual worst-case
 latency and console performance are unknown.
 
 ### Screenshot workflow

@@ -2,6 +2,7 @@
    game root as the sole argument. No emulator, GPU or copied game files. */
 #include "core/engine.h"
 #include "td_assets.h"
+#include "physics_ai/attack.h"
 #include <stdarg.h>
 #include <stdlib.h>
 #include <assert.h>
@@ -69,6 +70,10 @@ int main(int argc,char **argv){
     if(argc!=2)return 2;
     root=argv[1];
     load_assets();
+    assert(assets.slam.valid&&assets.slam.burning==15);
+    const uint32_t expected[2][4]={{50,20,30,15},{80,30,30,30}};
+    assert(!memcmp(assets.slam.types,expected,sizeof expected));
+    assert(assets.scoreTiming&&assets.noSlamWait==1.f&&assets.noSlamMin==.1f);
     assert(assets.count==1013&&assets.sectors==36&&assets.playable==67&&assets.models==107);
     for(unsigned i=0;i<assets.sectors;i++){
         Sector *s=&assets.sector[i];
@@ -134,7 +139,7 @@ int main(int argc,char **argv){
     }
 #ifdef TD_REFERENCE
     check_follow_attack();
-    puts("PASS 64 camera pitch and 192 attack candidate checks");
+    puts("PASS 64 camera pitch and 192 attack records, 64 contact timers, 128 Slam flags, 16 Slam BP values, 256 type branches");
     puts("PASS 536 steering, 536 drift, 536 lane projections, 2144 strut motion and 2144 force comparisons");
     puts("PASS 67 x 8 x 4 generated sub_00121560 blocks");
 #endif
@@ -159,6 +164,13 @@ int main(int argc,char **argv){
         }
     }
     assert(s.mode==RESULTS&&hits>0&&s.crashes);
+    bool recorded=false;
+    for(unsigned j=1;j<5;j++)recorded|=s.attacks[j][0].stamp>0;
+    assert(recorded);
+    assert(contact_time(.25f,1,2,1,0,false)==.25f);
+    assert(contact_time(.25f,1,nextafterf(2,3),1,0,false)==0);
+    uint32_t points=999;
+    assert(!slam_points(&assets.slam,4,false,true,&points)&&points==999);
     printf("PASS 67 x 8 finite-state cases, %u impacts, %u impact ticks\n",s.crashes,hits);
     release_assets();
 }
