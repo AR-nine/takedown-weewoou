@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 4023f21). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 783d25a). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Native renderer and two-screen validation
 
@@ -16,12 +16,56 @@ Use the visible LAN race log and the reports from the same build.
 
 ```powershell
 python tools/report_routes.py race.log
-python tools/check_release.py reports race.log --latte --native
+python tools/check_release.py reports race.log --latte --native --packets
 ```
 
 The native check requires measured increases in early cache hits, index
 reuse and CPU1 snapshots during the race. The Latte check samples the
 alternating rear view. Physical controller coverage is separate.
+
+### Packet submissions on Cemu 2.6 (run 9914)
+
+The release check with `--packets` requires at least 1,980 race flips,
+a sample every 60 flips from boot, both complete and split work,
+and zero scalar ENDs or replayed indexed meshes. Use the full local log.
+UDP gaps make it unsuitable for this check. From the runtime repository
+run `python tools/profile_draws.py race.log --race --frames 1980` for a
+breakdown of any remaining scalar ENDs.
+
+| Two 1,980-flip windows | 9814 | 9914 |
+| --- | ---: | ---: |
+| Scalar ENDs | 157,198 | 0 |
+| Legacy indexed meshes | 0 | 0 |
+| Tagged meshes | 2,020,081 | 1,933,063 |
+| FPS within first 1,200 race frames | 7.47 | 6.27 |
+| Impact FPS | 7.51 | 6.48 |
+| Vertex submission, ms/frame in first window | 30.51 | 33.69 |
+| GX2, ms/frame in first window | 33.44 | 38.72 |
+
+Flips 3180–5160 in 9914 included 52,224 strip, 21,688 triangle,
+10,034 quad and 3,494 line groups, plus 931 split submissions (40 with
+shader 0x61). Empty pairs (63,434) generated no raster work. Points
+were independently observed by the GX2 shader checks. Fans were covered
+by the connected test. The 157,198 figure in the older log includes empty
+pairs. That log has no per-layout breakdown. A separate instrumented
+baseline (9900) counted 160,865 ENDs including 35,268 empty pairs.
+Writer hints are diagnostic only because FIFO addresses can be reused.
+
+The packet sink consumes validated draw ranges on CPU1. NV2A still
+parses the FIFO and handles state, including 24,890,783 scalar methods in
+this interval. Zero scalar ENDs does not imply zero NV2A time or complete
+engine-level interception. Race trajectories and impact timing vary.
+9914 did not meet the 18 ms submission or 22 ms GX2 targets.
+
+The accepted run reached 5,191 presented frames and 289,370,363 accepted
+NV2A methods with no rejections, render errors, drops or AX underruns.
+Impact intervals covered 1,208 frames. Post-impact intervals averaged
+7.03 FPS. TV at 1280×720, the rear 854×480 scene with sky and radio
+resumption passed. An earlier attempt (9914a) had one queue overflow and
+did not demonstrate radio resumption. The release check rejected it.
+All 16 visible Cemu suites passed 22,800 checks, including 18 differential
+draw cases, 512 MiB MEM2 pressure, forced RGBA8 and virtual OHCI ports.
+Only hc=0 reported during the game. No console FPS claim is made.
 
 ### Cemu 2.6 results for run 9814
 
