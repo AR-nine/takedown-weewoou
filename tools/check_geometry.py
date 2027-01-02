@@ -19,7 +19,7 @@ def f32(value):
     return struct.unpack(">f", bytes.fromhex(value))[0]
 
 
-def check(path, mode, dual=False, resume=False):
+def check(path, mode, dual=False, resume=False, frustum=False):
     # Use a single, ordered local log. Missing UDP messages make a network
     # capture unsuitable for asserting that every counter was reported.
     groups = {"drive": [], "impact": [], "after": []}
@@ -45,7 +45,7 @@ def check(path, mode, dual=False, resume=False):
                 raise ValueError(f"{event} at line {number}")
             if event not in ("td_pilot", "td_camera", "td_projection", "gx2_hd", "nv2a_worker",
                              "gx2_rear", "gx2_aperture", "td_radio_resume", "gx2_batch",
-                             "gx2_quad_variant", "gx2_aux",
+                             "gx2_quad_variant", "gx2_aux", "gx2_rear_hold",
                              "gx2_direct", "gx2_stream80", "gx2_points", "gx2_skin", "td_stream",
                              "runtime_progress", "heartbeat", "gx2_frames", "ax_output", "kernel_check"):
                 continue
@@ -70,6 +70,16 @@ def check(path, mode, dual=False, resume=False):
                             f"missing independent DRC pass at {number}")
                     if int(v["heading"], 16) and int(v["world"]) >= 2 and int(v["objects"]) and int(v["paint"]):
                         seen.add("rear")
+                        if "inside" in v:
+                            body, inside = int(v["body"]), int(v["inside"])
+                            require(0 <= body <= int(v["paint"]) and body <= inside <= int(v["draws"]),
+                                    f"invalid rear sample counts at {number}")
+                            if body and inside > body:
+                                seen.add("rear_frustum")
+                if event == "gx2_rear_hold":
+                    require(int(v["frame"]) == int(v["source"]) + 1,
+                            f"stale rear image at {number}")
+                    seen.add("rear_hold")
                 if event == "td_radio_resume" and paused and v.get("camera_exit") == "1":
                     exited = v["held"] == "0" and v["player"] in ("1", "2")
                     resume_cursor = None
@@ -130,8 +140,10 @@ def check(path, mode, dual=False, resume=False):
         expected |= {"mesh", "deformation"}
     if mode == "final":
         expected.add("arena")
-    if dual:
+    if dual or frustum:
         expected |= {"aperture", "rear", "batch1", "scene_matrix", "mirror"}
+    if frustum:
+        expected |= {"rear_frustum", "rear_hold"}
     if resume:
         expected.add("radio")
     if mode == "replay":
@@ -160,8 +172,9 @@ if __name__ == "__main__":
     cli.add_argument("--mode", choices=("final", "replay", "baseline"), default="final")
     cli.add_argument("--dual", action="store_true", help="require scene matrix order, TV crop, DRC mirror, rear preview and inline batches")
     cli.add_argument("--resume", action="store_true", help="require voice motion after a camera exit")
+    cli.add_argument("--frustum", action="store_true", help="require dual output, single-frame reuse and painted geometry inside the rear frustum")
     args = cli.parse_args()
     try:
-        check(args.log, args.mode, args.dual, args.resume)
+        check(args.log, args.mode, args.dual, args.resume, args.frustum)
     except (ValueError, KeyError, OSError, ZeroDivisionError, struct.error) as exc:
         sys.exit(f"Invalid run: {exc}")

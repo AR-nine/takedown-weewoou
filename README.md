@@ -1,6 +1,6 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 3225b14). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 82dab18). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## TV and GamePad
 
@@ -10,32 +10,45 @@ at presentation time. The HUD shares this correction. Full-height
 screens keep their original crop. See `gx2_aperture` in the local log.
 
 The GamePad mirrors the TV through startup, movies and menus.
-The default `TD_DRC_REAR=ON` sends a rear preview to the GamePad when
-the local player's orientation and all six reflection surfaces are
-available. Set `-DTD_DRC_REAR=OFF` during configuration to keep mirroring.
-The preview uses the existing 128 by 128 environment faces. Detail and
-visible objects depend on the reflection pass. It does not run a second
-simulation or change the main camera.
-An individual face can briefly appear dark while turning. The TV
-does not use this auxiliary projection.
+With `TD_DRC_REAR=ON` the main race pass publishes the player's position
+and reversed horizontal forward axis. The rear view has a 90 degree
+horizontal field of view and separate 854 by 480 color and depth buffers.
+Every other race frame the visibility walk admits additional sectors and
+vehicle bounds behind the player, out to 100 scene units. CPU1 reuses the
+prepared meshes and materials after the TV fence. The following presentation
+keeps that image while the TV continues to update. Set `-DTD_DRC_REAR=OFF`
+to keep mirroring.
+
+The GamePad does not need a completed reflection cubemap. It uses diffuse
+body shading and can replay perspective meshes and depth-tested point
+sprites. Flat HUD draws, render-target feedback and unsubmitted geometry
+are excluded. Objects culled earlier by other engine passes may be absent.
+The two views share one simulation step.
 
 If both windows in Cemu count frames but stay black, check the runtime
 revision and rebuild the port. The scene shader needs little-endian matrix
 words even when Cemu reports `clear_white=0` and `readable=0`.
-`tools/check_geometry.py --mode final --dual --resume` takes a complete
+`tools/check_geometry.py --mode final --dual --frustum --resume` takes a complete
 local LAN run log as its positional argument. It checks the matrix mode,
-startup mirror, active aperture, rear preview and music cursor after impact.
+startup mirror, active aperture, rear draws and music cursor after impact.
+`--frustum` also checks that a sampled reflective batch and other scene
+geometry project inside the rear lens and that the retained frame is
+exactly one present old. The counters measure batches, not car counts.
 Check the pictures in both windows as well, since counters cannot measure
 the pixels in an unreadable surface.
 
-The Cemu 2.6 Vulkan check covered both startup screens, the race and
-IMPACT TIME. The LAN drive presented 4,838 frames and accepted 214,593,668
-NV2A methods with zero rejections, dropped frames, render errors or AX
-underruns. Voice 0046 advanced after the impact camera exited. The
-16 contract suites passed 21,122 checks including the 512 MiB MEM2
-reservation and RGBA8 mip chains. These figures describe the emulator run.
+The 16 Cemu suites in run 9016 passed 21,350 checks. The adapter and
+PCM tests each held a 512 MiB MEM2 reservation. The adapter verified
+three expanded RGBA8 mip chains and ran 362 stress frames. Both RPX
+files passed all 25 section CRC checks and matched their WUHB payloads.
 
 ## Native dispatch and scope
+
+`src/native/frame_pipeline.h` maps the local image's frame loop, virtual
+mode slots, world, vehicle, contact, traffic and audio entry points.
+Run `python tools/check_frame.py ../game_recomp/gen` from the port root
+to validate the 28 direct call edges. The names describe observed roles.
+The generated control flow still owns the virtual mode switch.
 
 The sector and atomic paths intercept known game call sites before
 the normal indexed draw generator. They enqueue compact records for
@@ -44,7 +57,27 @@ ordered stream. These paths still use the runtime for state, effects,
 synchronization and the 0x61 reflection program. Dirty devices, recorded
 lists and unsafe spans keep their original commands.
 
-Eight kernels in `src/native/` have eight matching PowerPC fixtures each.
+The two sector grids enter the mesh submission path from `001AD510`
+and `001AD5E0`. The rigid atomic passes at `00031E10` and `00031E70`
+retain material callbacks. Eligible packed effects and HUD strips
+can submit up to 2,047 inline words at a time. These paths bypass
+the corresponding draw generator, while device state, unsupported
+passes and ordering barriers continue through the common runtime.
+
+The dispatcher contract compares eight inputs per entry against a
+reference compiled from the user's local output. There are 96 new cases.
+It compares CPU state, guest memory and callback order with isolated
+child calls. Matrix arithmetic uses paired operations where the original
+rounding order permits them. Branching and list traversal use scalar C.
+
+| Dispatch | Compared entry points |
+| --- | --- |
+| Dirty frame hierarchy and transform propagation | `001E0650`, `001E1450`, `001E14D0`, `001E1530`, `001E15E0`, `001E1630`, `001E1690` |
+| Vehicle pool and pair sweep | `00110AF0`, `00114E60` |
+| World, effect lists and contact dispatch | `001AA720`, `00111CD0` |
+| Traffic and route scheduling | `001A20F0` |
+
+Eight lower-level kernels in `src/native/` have eight matching PowerPC fixtures each.
 Run `td_indexed_contract` against the same locally generated sources.
 The comparisons cover registers, stack and guest output on the supplied
 cases. Traffic callback fixtures use ABI stubs.
@@ -56,8 +89,9 @@ cases. Traffic callback fixtures use ABI stubs.
 | Collision | `00114270`, `00106500` | Transformed bounds and chassis impulse |
 | Traffic | `001A9170`, `0002C0D0` | Avoidance and vector normalization |
 
-The game retains the full vehicle solver, mesh deformation and route
-selection outside these routines. The native SFX mixer in
+The game retains per-class suspension and tyre callbacks, the detailed
+contact solver, mesh deformation and individual route decisions outside
+these routines. The native SFX mixer in
 `src/native/audio/td_sfx.c` reads static signed PCM16 and Xbox IMA
 directly into the CPU0 worker's pending stereo AX mix. It supports
 fractional pitch, panning, loops and split guest pages. The game still
@@ -73,16 +107,34 @@ recovery no longer uses a fixed number of seconds or emitter calls.
 
 ## Dual display regression
 
-Run 816 passed 21,117 checks in 16 Cemu suites. The adapter held
-512 MiB of MEM2, checked three expanded RGBA8 mip chains and finished
-362 stress frames. The separate LAN race triggered a particle event
-at race frame 471. The runner observed an active unpaused music voice
-after a camera exit at race frame 1,509. The last heartbeat reported
-4,886 presentations, 263,002,569 accepted NV2A commands and zero
-NV2A or push-buffer rejections.
+Runs 9015 and 9016 used the local Cemu 2.6 Vulkan profile and the LAN
+pilot on `crash1.rws`. The first run drew the rear scene on every frame.
+The second also exercised the frame reuse path, point sprites and a
+frustum probe. The phase comparison below starts after race frame 300.
+The impact column in the log checker covers intervals with new effect
+calls. These are two emulator runs with different traffic and impact
+timings. They do not establish Wii U hardware performance.
+
+| Race interval | 9015 FPS | 9016 FPS | 9016 guest ms | 9016 NV2A ms | 9016 GX2 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Driving | 7.06 | 9.01 | 38.49 | 56.03 | 18.04 |
+| Impact effects | 7.23 | 8.65 | 61.60 | 47.27 | 10.69 |
+| After impact | 8.78 | 9.08 | 49.30 | 46.32 | 15.64 |
+
+The worker timers overlap. The 9016 log ended at 5,476 presentations,
+276,639,849 accepted NV2A methods and zero rejected methods, dropped
+frames, render errors or AX underruns. Six of 16 sampled rear passes
+contained projected body geometry. The highest sample had 28 such
+batches. This check does not establish final occlusion or pixel quality.
+
+The music voice resumed twice on track 31. All 11 nonempty rate
+intervals reported 1.000x. The last CPU0 queue record showed 24 of 24
+slots ready, zero waits and zero SSL starvation events in the APU log.
+The race exercised static PCM mixing. The IMA path was exercised by
+the contract suite, with no live IMA runs recorded in this race.
 
 To verify actual cursor movement, run
-`python tools/check_geometry.py path/to/xr-default-main.log --dual --resume`
+`python tools/check_geometry.py path/to/xr-default-main.log --dual --frustum --resume`
 on a complete local LAN log. The race needs at least one collision and
 two active voice observations after the radio transition. Keep collecting
 until the camera has returned to driving. Dropped UDP records can invalidate
