@@ -1,7 +1,6 @@
 /* Signed direction cosine clamp shared by the 10C3B0 and FF160
  * vehicle paths. Bounds come from the guest build, not hardcoded +/-1. */
-void sub_000FF0E0(void){
-    XR_RECOMP_CONTEXT();
+TD_NATIVE_ENTRY(000FF0E0){
     PUSH32(esp,g_ebp);
     unsigned frame=esp;
     g_ebp=g_seh_ebp=frame;
@@ -29,6 +28,7 @@ void sub_000FF160(void){
     g_ebp=g_seh_ebp=frame;
     esp=(frame&~15u)-48;
     RecompXmm axis[2]={XMM_MEM(eax),XMM_MEM(ecx)};
+    #pragma GCC unroll 2
     for(unsigned j=0;j<2;j++){
         RecompXmm p=td_dot_product_lanes(axis[j],axis[j]);
         float inv=1.f/sqrtf((p.f[0]+p.f[1])+p.f[2]);
@@ -36,11 +36,11 @@ void sub_000FF160(void){
         else xmm3=XMM_SHUFFLE(p,p,0x4e);
         p.f[0]=inv;
         MEM_WRITEF(esp+12,inv);
-        XMM_STORE(esp+32-16*j,td_dot_product_lanes(axis[j],XMM_SHUFFLE(p,p,0)));
+        XMM_STORE(esp+32-16*j,td_ps_op(TD_PS_MUL,axis[j],XMM_SHUFFLE(p,p,0)));
     }
     eax=esp+16;ecx=esp+32;edx=esp+12;
     PUSH32(esp,0xff204);
-    sub_000FF0E0();
+    TD_NATIVE_CALL(000FF0E0);
     float cosine=xmm0.f[0];
     xmm1=xmm0;
     xmm1.f[0]=cosine*cosine;
