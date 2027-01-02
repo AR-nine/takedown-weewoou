@@ -12,8 +12,10 @@ static void td_traffic_retire(CPUContext *_xr_cpu){
     for(;;){
         SET_LO8(ecx,0);
         uint32_t countdown=ebx+edx+0x36378;
-        MEM_WRITE8(countdown,MEM_READ8(countdown)-1);
-        if(!MEM_READ8(countdown)){
+        uint8_t remaining=(uint8_t)(MEM_READ8(countdown)-1);
+        MEM_WRITE8(countdown,remaining);
+        if(!(countdown>=4096&&countdown<XR_KERNEL_DATA_BASE?
+             remaining:MEM_READ8(countdown))){
             ecx=MEM_READ32(ebx+0x36370);
             ecx=MEM_READ32(ecx+0x108);
             MEM_WRITE32(ebx+0x36370,ecx);
