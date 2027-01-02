@@ -139,3 +139,4 @@ wiiu_cache/
 /retired-*.zip
 /regression-*/
 /iteration-*.log
+!/tools/check_packages.py
