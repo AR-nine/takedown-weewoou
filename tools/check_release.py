@@ -52,6 +52,36 @@ def native_geometry(path):
         print(event, "race sample delta", last - first)
 
 
+def resident_lists(path):
+    """Check rear reuse and inclusive native timings during the measured race."""
+    last = None
+    routed = periods = 0
+    racing = False
+    keys = ("guest_physics_us", "guest_collision_us", "guest_traffic_us",
+            "guest_render_us", "guest_wait_us")
+    for line in path.open(encoding="utf-8", errors="replace"):
+        if line.startswith("telemetry=td_pilot phase=6 "):
+            racing = True
+            routed = periods = 0
+        if not line.startswith(("telemetry=rear_sector ", "telemetry=td_intervals ")):
+            continue
+        values = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", line)}
+        if line.startswith("telemetry=rear_sector "):
+            value = values["shared"]
+            size = values["recorded_bytes"]
+            if last is not None and value <= last:
+                raise ValueError("non-increasing rear reuse count")
+            if racing and last is not None and 0 < size <= 512 and size % 32 == 0:
+                routed += 1
+            last = value
+        elif racing and values["render_calls"] == 120 and all(k in values for k in keys):
+            if values["guest_render_us"] and values["guest_physics_us"]:
+                periods += 1
+    if routed < 1 or periods < 2:
+        raise ValueError(f"incomplete rear list / native profile evidence: {routed}, {periods}")
+    print(f"rear resident list samples={routed} native intervals={periods}")
+
+
 def packet_routes(path, minimum=1980):
     """Reject missing samples, idle renderers, or even one scalar END."""
     start = previous = None
@@ -100,7 +130,7 @@ def packet_routes(path, minimum=1980):
           f"split={delta[9]} split_cube={delta[10]}")
 
 
-def contracts(folder, native=False, packets=False):
+def contracts(folder, native=False, packets=False, resident=False):
     with (folder / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     minimum = dict(MINIMUM)
@@ -110,6 +140,9 @@ def contracts(folder, native=False, packets=False):
     if packets:
         minimum.update(xr_connected_subset=1130, xr_runtime_subset=2035,
                        td_indexed_contract=9352)
+    if resident:
+        minimum.update(xr_connected_subset=1140, xr_adapter_contract=1025,
+                       xr_cafe_core_contract=863)
     checked = {}
     for row in rows:
         name = row["Suite"]
@@ -147,6 +180,8 @@ if __name__ == "__main__":
                         help="add the per-shader sampling check, including sampled rear VS activity")
     parser.add_argument("--native", action="store_true",
                         help="require pre-gather cache hits, topology reuse and CPU1 snapshots")
+    parser.add_argument("--resident", action="store_true",
+                        help="require resident rear lists, dispatch timings and memory stress cases")
     parser.add_argument("--packets", action="store_true",
                         help="require 1980 race flips and zero legacy draw submissions")
     args = parser.parse_args()
@@ -154,6 +189,8 @@ if __name__ == "__main__":
         packet_routes(args.race)
     if args.native:
         native_geometry(args.race)
-    contracts(args.reports, args.native, args.packets)
+    if args.resident:
+        resident_lists(args.race)
+    contracts(args.reports, args.native, args.packets, args.resident)
     check(args.race, "final", dual=True, resume=True, frustum=True,
           wave2=True, sky=True, stop_progress=True, latte=args.latte)
