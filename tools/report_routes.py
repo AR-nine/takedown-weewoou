@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 
-def report(path, show_sites=False, require_pair=False):
+def report(path, show_sites=False, require_pair=False, frames_limit=1200):
     sites = {}
     routes = []
     packets = {}
@@ -18,6 +18,8 @@ def report(path, show_sites=False, require_pair=False):
     race_start = None
     beats = []
     window = Counter()
+    interval = Counter()
+    skip_interval = True
     weight = 0
     progress = None
     for line in path.open(encoding="utf-8", errors="replace"):
@@ -36,6 +38,8 @@ def report(path, show_sites=False, require_pair=False):
         elif event == "td_pilot" and d.get("phase") == "6":
             race_start = int(d["presented"])
             samples.clear()
+            interval.clear()
+            skip_interval = True
             last.clear()
             beats.clear()
             window.clear()
@@ -48,11 +52,18 @@ def report(path, show_sites=False, require_pair=False):
             times.clear()
             frames.clear()
             print("Race window starts at frame", d.get("presented"))
+        elif event == "td_intervals" and race_start is not None:
+            # Drop the first interval crossing the transition to the race.
+            keys = ("guest_physics_us", "guest_collision_us", "guest_traffic_us",
+                    "guest_render_us", "guest_wait_us", "render_calls")
+            if not skip_interval and all(d.get(k, "").isdecimal() for k in keys):
+                interval.update({k: int(d[k]) for k in keys})
+            skip_interval = False
         elif event == "heartbeat" and race_start is not None:
             if not d.get("presented", "").isdecimal() or not d.get("elapsed_ms", "").isdecimal():
                 continue
             pos = int(d["presented"]) - race_start
-            if 0 <= pos <= 1200:
+            if 0 <= pos <= frames_limit:
                 if beats and progress:
                     count = int(progress.get("profile_frames", "0"))
                     weight += count
@@ -120,6 +131,10 @@ def report(path, show_sites=False, require_pair=False):
         field = key + "_us"
         if frames[field]:
             print(key, round(times[field] / frames[field] / 1000, 2), "ms/frame")
+    if interval["render_calls"]:
+        print("Inclusive ms/render call (overlapping)", interval["render_calls"],
+              {k: round(v / interval["render_calls"] / 1000, 3)
+               for k,v in interval.items() if k.endswith("_us")})
     if len(beats) >= 2:
         span = beats[-1][0] - beats[0][0]
         elapsed = beats[-1][1] - beats[0][1]
@@ -151,5 +166,9 @@ if __name__ == "__main__":
     parser.add_argument("log", type=Path)
     parser.add_argument("--sites", action="store_true")
     parser.add_argument("--require-pair", action="store_true")
+    parser.add_argument("--window", type=int, default=1200,
+                        help="heartbeat window in race frames, independent of whole-run counters")
     args = parser.parse_args()
-    report(args.log, args.sites, args.require_pair)
+    if args.window < 1:
+        parser.error("positive window required")
+    report(args.log, args.sites, args.require_pair, args.window)

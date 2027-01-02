@@ -642,11 +642,13 @@ def main(src, out):
     out.mkdir(parents=True, exist_ok=True)
     emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
     draws = (src / "recomp_0094.c").read_text(encoding="utf-8")
+    phase = Path(__file__).resolve().parents[1] / "src/native/td_phase.h"
+    emit(out / "td_phase.h", phase.read_text(encoding="utf-8"))
     def instrument(unit):
         for va, slot in (("000171A0",3), ("00351A30",4), ("00351BD0",4)):
             signature = f"void sub_{va}(void)\n{{\n"
             if signature in unit:
-                unit = unit.replace(signature, '#include "native/td_phase.h"\n' + signature +
+                unit = unit.replace(signature, '#include "td_phase.h"\n' + signature +
                                     f"    TD_PHASE({slot});\n", 1)
         return unit
     emit(out / "recomp_0094.c", instrument(nonindexed(indexed(draws))))
