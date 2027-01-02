@@ -1,6 +1,85 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 21e46dd). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 6142cf1). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## Two controllers
+
+Pair the remote with the Wii U first. Press a button on the intended first
+controller before using the other one. With the GamePad active, the other
+slot can use any of the four KPAD channels. Supported options include
+Classic / Classic Pro, Nunchuk, horizontal Wii Remote and Wii U Pro
+Controller. Physical input cancels the LAN pilot for the rest of the run.
+The release package uses manual input from boot.
+
+Check a single boot log for `xid_sources` with a nonzero `kpad_mask`,
+`xid_connected hc=1` and `xid_input hc=1`. These show the physical
+source, USB attachment and a guest transfer in that order. A neutral
+report still counts. Verify independent input in the two-player menu
+on hardware. USB attachment alone does not force a split view.
+
+## Which commands still use NV2A?
+
+Use the full local log from one boot. The second command requires two
+controllers. UDP captures may lack individual messages.
+
+```sh
+python tools/report_routes.py xr-default-main.log --sites
+python tools/report_routes.py xr-default-main.log --require-pair
+```
+
+The report lists scalar offsets and packet starts with their first observed
+length. It uses counter differences between the first and last sampled
+flips after pilot phase 6 or across the capture when phase 6 is absent.
+Profile intervals are weighted by frame count.
+
+| Entry or pass | Fast path | Remaining device work |
+| --- | --- | --- |
+| `001D7040` | Skip a clean material bind when cached units agree | Dirty texture, blend, depth, scissor and shader state |
+| `001D7D10` and selected atomic callbacks | Validated indexed sectors and vehicles | Buffer refill, fences and unknown callers |
+| `001D7D30` | Prepared array draws before the D3D wrapper | Unsupported layouts and pending state |
+| `0034FD80` and points | Packed inline strips, HUD and particle centres | Irregular payloads, Z-pass reports and ordering |
+| Glass and body `0x61` | Shared topology with independent vertex data and rear replay | Exact translucent glass shading and reflection updates |
+
+Tagged records still travel in order alongside guest packets. Folded
+batches start as ordinary guest commands. Neither count implies a complete
+NV2A bypass. The GPU reads stable attribute snapshots because the game
+can overwrite its streams while the other core is still rendering.
+Large opaque meshes qualify for the resident cache. Small draws share
+the arena to avoid switching the attribute buffer on each strip.
+
+## Cemu 2.6 validation, run 9512
+
+All 22,070 checks passed in 16 suites. The contract run covered both
+emulated USB controllers, a 512 MiB MEM2 reserve and RGBA8 mip chains.
+Only a GamePad was present in the separate race profile. Physical two-player
+input still needs a Wii U test. Both RPX files passed section CRC checks.
+Top-10 was disabled in both packages and only the LAN build included the pilot.
+
+The race reached 4,234 presented frames overall with 224,398,763 NV2A
+methods accepted. The log checks covered 1280x720 TV, 854x480 rear
+output with sky, collisions and radio recovery. No rejected methods,
+render errors, dropped frames or AX underruns were reported. These
+checks cannot establish the appearance of glass or controller response.
+
+Across the first 1,200 race frames, the heartbeat rate fell from 8.44 FPS
+in run 9323 to 7.18 FPS. The entire new race window averaged 6.87 FPS.
+This is a performance regression in Cemu. The runs had different traffic
+and impact timing. There is no measurement on Espresso for this build.
+
+| Phase | Frame-weighted Cemu time |
+| --- | ---: |
+| Guest | 44.77 ms |
+| NV2A total | 90.45 ms |
+| Vertex unpack / submit | 38.79 / 30.86 ms |
+| Packet parse / state | 12.10 / 5.96 ms |
+| GX2 total / target | 30.67 / 2.50 ms |
+| Other GX2 work | 24.72 ms |
+| TV residual / DRC / scanout / finish | 17.55 / 2.49 / 4.62 / 0.06 ms |
+
+Between sampled flips 2,880 and 4,200 the runtime consumed 1,294,675 tagged
+meshes and 56,762 tagged batches. It also folded 37,935 legacy batches and
+processed 93,223 scalar ENDs. State and payload processing remains substantial.
+The timing rows include nested phases and must not be added together.
 
 ## Latte projection in Cemu 2.6
 

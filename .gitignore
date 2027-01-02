@@ -122,3 +122,5 @@ wiiu_cache/
 !/src/native/physics/sweep_sort.h
 !/src/native/graphics/quad_packets.h
 !/src/td_pilot_phase.h
+
+!/tools/report_routes.py
