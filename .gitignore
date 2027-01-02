@@ -109,3 +109,4 @@ wiiu_cache/
 !/src/native/dispatch_fast.c
 !/src/native/graphics/culling_ps.c
 !/src/native/physics/chassis_ps.c
+!/src/native/physics/tires_ps.c
