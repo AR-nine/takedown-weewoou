@@ -19,7 +19,7 @@ def f32(value):
     return struct.unpack(">f", bytes.fromhex(value))[0]
 
 
-def check(path, mode, dual=False, resume=False, frustum=False, wave2=False):
+def check(path, mode, dual=False, resume=False, frustum=False, wave2=False, sky=False):
     # Use a single, ordered local log. Missing UDP messages make a network
     # capture unsuitable for asserting that every counter was reported.
     groups = {"drive": [], "impact": [], "after": []}
@@ -77,6 +77,13 @@ def check(path, mode, dual=False, resume=False, frustum=False, wave2=False):
                 if event == "gx2_rear":
                     require(v.get("target") == "854x480" and v.get("errors") == "0",
                             f"missing independent DRC pass at {number}")
+                    if sky:
+                        require(v.get("horizon") == "1", f"missing horizon at {number}")
+                        count = int(v.get("sky", 0))
+                        inside = int(v.get("sky_inside", 0))
+                        require(0 <= inside <= count, f"invalid sky count at {number}")
+                        if inside and int(v.get("sky_maps", 0)) & 1:
+                            seen.add("sky")
                     if int(v["heading"], 16) and int(v["world"]) >= 2 and int(v["objects"]) and int(v["paint"]):
                         seen.add("rear")
                         if "inside" in v:
@@ -151,7 +158,9 @@ def check(path, mode, dual=False, resume=False, frustum=False, wave2=False):
         expected.add("arena")
     if wave2:
         expected |= {"tempo", "archive_hit", "gx2_list"}
-    if dual or frustum:
+    if sky:
+        expected.add("sky")
+    if dual or frustum or sky:
         expected |= {"aperture", "rear", "batch1", "scene_matrix", "mirror"}
     if frustum:
         expected |= {"rear_frustum", "rear_hold"}
@@ -185,8 +194,9 @@ if __name__ == "__main__":
     cli.add_argument("--resume", action="store_true", help="require voice motion after a camera exit")
     cli.add_argument("--frustum", action="store_true", help="require dual output, single-frame reuse and painted geometry inside the rear frustum")
     cli.add_argument("--wave2", action="store_true", help="check list reuse, archive prefetch hits and active 44.1 kHz tempo")
+    cli.add_argument("--sky", action="store_true", help="require an in-frustum rear dome with a live atmosphere map")
     args = cli.parse_args()
     try:
-        check(args.log, args.mode, args.dual, args.resume, args.frustum, args.wave2)
+        check(args.log, args.mode, args.dual, args.resume, args.frustum, args.wave2, args.sky)
     except (ValueError, KeyError, OSError, ZeroDivisionError, struct.error) as exc:
         sys.exit(f"Invalid run: {exc}")

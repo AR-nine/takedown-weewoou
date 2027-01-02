@@ -1,6 +1,78 @@
 # Takedown WeeWooU
 
-Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 4dffc7d). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with da677e2). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
+
+## Rear sky and race profiling
+
+The auxiliary camera now requests a separate 854×480 scene with an
+atmosphere pass. The TV keeps the 1280×720 projection. To validate a
+LAN run with a collision, use the following command.
+
+```sh
+python tools/check_geometry.py xr-default-main.log --mode final --dual --frustum --sky --wave2
+```
+
+The sky check requires a retained atmosphere source and a sampled dome
+vertex inside the DRC frustum. In Cemu run 9158 all 14 samples met this
+condition, including 10 after the first particle event. This is a
+geometry check. Verify appearance on the physical GamePad separately.
+
+### Scope of native execution
+
+Direct edges between audited dispatchers reuse their current CPU
+context. Guest-visible stack writes, callback boundaries and public
+entry points remain. The XZ cone test uses paired products for rear
+visibility. The main frustum still uses its existing plane tests.
+Vehicle, track, particle and HUD work uses compact draw records with
+the external runtime. Material changes, unsupported draws and some
+postprocessing still pass through Kelvin. The engine still generates
+commands for those cases.
+
+| Guest entry | Native work |
+| --- | --- |
+| 00121C00 | Two cross products for chassis orientation with a normalization callback |
+| 000FF0E0 | Clamped vehicle direction dot product |
+| 0010ABC0 | Squared separation gate before detailed pair testing |
+| 0010A9D0 | Assemble both contact frames and call the native separation gate |
+| 001A75A0 | Traverse a linked traffic group and unwind in reverse order |
+
+Each entry has eight synthetic comparisons against the local generated
+code with deterministic external callbacks. The cone projection has
+eight paired versus scalar comparisons. These tests cover the listed
+operations. Engine and tyre simulation, mesh intersection, response
+and deformation, route planning and AI still use guest code beyond
+these boundaries.
+
+### Timing
+
+Use `python tools/race_profile.py LOG` for a temporary Top-10 capture
+or add `--phases-only` for normal builds. In run 9102 the largest
+reported sites across 1,667 frames were 00351A30 and 00351BD0, which
+access the graphics device. Their time includes synchronization.
+The report sums only windows in which a function made the Top-10.
+
+| Cemu interval averages in ms | 9034 (1,009 frames) | 9158 (1,001 frames) |
+| --- | ---: | ---: |
+| Guest | 61.93 | 54.07 |
+| NV2A total | 58.02 | 47.65 |
+| Vertex submission within NV2A | 26.02 | 17.77 |
+| GX2 | 28.17 | 27.82 |
+
+These are complete reporting windows with profiling of individual
+guest functions disabled. Traffic and crash timing vary across runs.
+Over the entire race portion, the two runs averaged 8.27 and 8.29 FPS.
+The repeat with the same LAN binary (9116) averaged 9.20 FPS over the
+race portion, with 7.53 FPS in emitter-active intervals after race
+frame 300. The first 1,005 profiled frames averaged 61.58 ms guest,
+46.76 ms NV2A, 17.78 ms vertex submission and 25.99 ms GX2.
+All 12 sampled rear passes included the sky, eight after first impact.
+The 4,698 presentations had no dropped frames, render errors or NV2A
+rejections. No physical console speedup is inferred from these numbers.
+
+Regression 9116 passed 21,559 checks across 16 suites including the
+512 MiB MEM2 reservation. Both RPX files passed 25 CRC checks and
+matched their WUHB payloads. Top-10 is off in both packages. Only LAN
+includes the automatic driver with permanent manual takeover per run.
 
 ## Second wave of native paths
 
