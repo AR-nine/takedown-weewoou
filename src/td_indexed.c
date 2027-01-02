@@ -446,13 +446,23 @@ bool td_material_ready(CPUContext *cpu){
     XrGuestThread *t=cpu->thread;
     uint32_t sp=t->frame.esp;
     if(sp<4116)return false;
-    const uint8_t *s=xr_vector_span(cpu,0x75db60,32,XR_ACCESS_READ);
-    const uint8_t *units=xr_vector_span(cpu,0x75d940,16,XR_ACCESS_READ);
+    /* The dirty queues and desired bindings share one mapped page.
+     * Equality is endian-independent. Avoid swapping every stage just
+     * to check the common clean path. */
+    const uint8_t *units=xr_vector_span(cpu,0x75d940,0x240,XR_ACCESS_READ);
+    if(!units)return false;
+    const uint8_t *s=units+0x220;
+    if(get32(s))return false;
     const uint8_t *bound=xr_vector_span(cpu,0x41aa34,16,XR_ACCESS_READ);
-    if(!s||!units||!bound||xr_ram_scalar_read(s,4))return false;
-    for(unsigned i=0;i<16;i+=4)
-        if(xr_ram_scalar_read(units+i,4)||
-           xr_ram_scalar_read(s+16+i,4)!=xr_ram_scalar_read(bound+i,4))return false;
+    if(!bound)return false;
+    uint32_t dirty=0;
+#pragma GCC unroll 4
+    for(unsigned i=0;i<16;i+=4){
+        uint32_t pending,want,current;
+        memcpy(&pending,units+i,4);memcpy(&want,s+16+i,4);memcpy(&current,bound+i,4);
+        dirty|=pending|(want^current);
+    }
+    if(dirty)return false;
     uint8_t *stack=xr_vector_span(cpu,sp-20,20,XR_ACCESS_WRITE);
     if(!stack)return false;
     uintptr_t off=stack-t->memory->ram;
