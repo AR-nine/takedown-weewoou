@@ -30,6 +30,7 @@ static void td_probe_direct(CPUContext *_xr_cpu,unsigned va) {
         eax=(va==0x11510)?(a>b?a:b):(a<b?a:b);
         break;
     }
+    case 0x1a3970: esp+=4;break;
     case 0x111cd0: esp+=4;break;
     case 0x10d1c0: esp+=8;break;
     case 0x12fa40: esp+=44;break;
