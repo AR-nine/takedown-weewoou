@@ -820,6 +820,9 @@ bool game_hle_hooks(void) {
     xr_telemetry_note("telemetry=td_hold_check pass=1");
 #endif
     extern bool td_wma_register(void);
+#ifndef TD_NATIVE_FIXTURE
+    if (!td_dispatch_install()) return false;
+#endif
     if (!td_wma_register()) return false;
 #define TD_VIDEO(id) if(!xr_register_hle_hook(0x##id,sub_##id))return false;
 #include "td_video.inc"

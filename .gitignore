@@ -96,3 +96,6 @@ wiiu_cache/
 !/src/native/graphics/td_sector.h
 !/src/native/graphics/td_automesh.h
 !/src/native/graphics/td_rear_cull.h
+!/tools/dispatch_cases.h
+!/tools/dispatch_probe.h
+!/src/native/math/td_frame_tree.h

@@ -81,6 +81,7 @@ extern bool td_fixture(unsigned,bool);
 enum { BASE=0x60000, P=BASE+0x800, M=BASE+0x1000, V=BASE+0x1100,
        D=BASE+0x1200, SP=BASE+0x3000, AREA=0x4000 };
 static unsigned mismatched;
+#include "dispatch_cases.h"
 static void native_cases(unsigned va){
     static unsigned char seed[AREA], result[AREA];
     for(unsigned k=0;k<8;k++){
@@ -337,6 +338,7 @@ int main(void){
     memset(&thread,0,sizeof thread);
     if(pages&&nt&&xr_thread_guest_init(&thread,&mem,pages,65536,0,0,0)&&
        xr_recomp_attach(&cpu,&thread,&imports,NULL)){
+        dispatch_suite();
         native_cases(0x00011570);native_cases(0x00031330);
         native_cases(0x001066A0);native_cases(0x00106590);
         native_cases(0x00114270);native_cases(0x00106500);

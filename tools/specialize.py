@@ -26,7 +26,23 @@ MATH = {"00031E10": "native/graphics/td_automesh",
         "001AD510": "native/graphics/td_sector", "001AD5E0": "td_visibility", "001B0F00": "td_point", "001B1050": "td_triangle", "001B23F0": "td_planes",
         "001CF153": "td_matrix", "001B2940": "td_grid"}
 
+# Native dispatchers have recursive guest callbacks. Their synthetic fixtures
+# compare complete guest side effects without invoking an external callback twice.
+DISPATCH = {
+    "001E0650": (19, "e65ad2f2b942ccfad1e18693e28777e2013d92bf8507d2b23fb890e1ddedbad4"),
+    "001E1450": (20, "52418fe97b5ff7d3ee75a292af54bfa9a11a1b28c0cd456940e9c11555f85076"),
+    "001E14D0": (20, "a9aaa0d8c23611629cf3a6e049fe24c6f1ac6ee3a14deef2c0f096dcfdc15366"),
+    "001E1530": (20, "84638d5051d07681f29cd28859eefaa21bdcbf3aeb8c1b9efdd5673c34a061f2"),
+    "001E15E0": (20, "9cdee3b0cdf22625f8ad650e9b490f9bb4118f15736b6042b64c7d0bb7785551"),
+    "001E1630": (20, "6d0b62b2b11e2933ff0b0e860afdf7feb12a6271056c791d68cd1d817c7a8192"),
+    "001E1690": (20, "65841333e7e2259ff2e084635fb643da85eaef2dc80250aed3d2ad3613e58ff7"),
+}
+DISPATCH_UNITS = (
+    "math/td_frame_tree.h",
+)
+
 AUDITED = {
+    **{va: value[1] for va, value in DISPATCH.items()},
     "00031AB0": "18dae629d75b572074f2af7d81ead49f80000289dd6220d5c51e573b0f9f24f5",
     "00031E10": "721f05d43c05b657c64fce7a5da25af62f542476d6c57d2d7d914097bc454c09",
     "00031E70": "782a4358447c4f0cf7d2d1352b46504536ecb33583cf235c52480a45c013e1ab",
@@ -75,6 +91,7 @@ AUDITED = {
 
 
 CHUNKS = {
+    **{va: value[0] for va, value in DISPATCH.items()},
     "00031AB0": 2, "00031E70": 2,
     "0017F7E0": 14, "001AFF70": 16,
     "0003FA20": 2,
@@ -517,6 +534,32 @@ def rear_visibility(unit, chunk):
     return unit
 
 
+def dispatch_kernels(includes, fixtures, originals):
+    headers = ''.join(f'#include "native/{name}"\n' for name in DISPATCH_UNITS)
+    includes += [headers, "static bool td_dispatch_install(void) {\n"]
+    for va in DISPATCH:
+        includes.append(f'    if (!xr_register_hle_hook(0x{va}u,sub_{va})) return false;\n')
+    includes.append("    return true;\n}\n")
+    fixtures.append('#include "../tools/dispatch_probe.h"\n')
+    # Route only the real external boundaries to deterministic test callbacks.
+    fixtures.append('#undef RECOMP_ICALL_SAFE_AT\n'
+                    '#define RECOMP_ICALL_SAFE_AT(v,sp,site) td_probe_callback(_xr_cpu,v,site)\n')
+    fixtures.append('#undef RECOMP_ABI_CALL\n'
+                    '#define RECOMP_ABI_CALL(va,fn) td_probe_direct(_xr_cpu,va)\n')
+    fixtures.append(headers)
+    for va in DISPATCH:
+        fixtures.append(f'static void oracle_{va}(void);\n')
+    for va, body in originals.items():
+        for child in DISPATCH:
+            body = body.replace(f'RECOMP_ABI_CALL(0x{child}u, sub_{child})', f'oracle_{child}()')
+        fixtures.append('static __attribute__((noinline,optimize("O1"))) void oracle_' +
+                        va + '(void){\n' + body + '}\n')
+    fixtures.append('bool td_dispatch_case(unsigned va,bool native){\n    switch(va){\n')
+    for va in DISPATCH:
+        fixtures.append(f'    case 0x{va}: if(native) sub_{va}(); else oracle_{va}(); return true;\n')
+    fixtures.append('    default: return false;\n    }\n}\n')
+
+
 def main(src, out):
     if out.resolve().is_relative_to(Path(__file__).resolve().parents[1]) or out.resolve() == src.resolve():
         raise ValueError("Use a private build directory outside the repository and input tree")
@@ -530,6 +573,7 @@ def main(src, out):
     # The test binary never links the game or calls into its main loop.
     fixtures = ['#include "recomp_funcs.h"\n#include "native/td_dot.h"\n']
     hooks = []
+    originals = {}
     if AUDITED.keys() != CHUNKS.keys():
         raise ValueError("Missing HLE chunk mapping")
     for chunk in sorted(set(CHUNKS.values())):
@@ -545,6 +589,9 @@ def main(src, out):
             if hashlib.sha256(body.encode()).hexdigest() != expected:
                 raise ValueError(f"Changed sub_{va}, try -NoHle")
             unit = unit.replace(sig, sig.replace("sub_", "td_original_"))
+            if va in DISPATCH:
+                originals[va] = body
+                continue
             if va in WMA or va in ("00307617", "002CD892"):
                 continue
             if va in MATH:
@@ -598,6 +645,7 @@ def main(src, out):
         if chunk == 86:
             unit = video(unit, out)
         emit(out / name, unit)
+    dispatch_kernels(includes, fixtures, originals)
     emit(out / "td_kernels.inc", "".join(includes))
     emit(out / "td_fixtures.inc", "".join(fixtures))
     emit(out / "td_checks.inc", "".join(checks))
