@@ -99,3 +99,4 @@ wiiu_cache/
 !/tools/dispatch_cases.h
 !/tools/dispatch_probe.h
 !/src/native/math/td_frame_tree.h
+!/src/native/physics/vehicle_step.c

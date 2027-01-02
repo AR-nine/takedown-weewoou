@@ -3,7 +3,7 @@
  * restored before running its counterpart. */
 #pragma once
 static void td_probe_callback(CPUContext *_xr_cpu,unsigned va,unsigned site) {
-    uint32_t slot=0x62d00u;
+    uint32_t slot=0x62000u;
     unsigned count=MEM_READ32(slot);
     MEM_WRITE32(slot,count+1);
     if(count<32){
@@ -15,4 +15,23 @@ static void td_probe_callback(CPUContext *_xr_cpu,unsigned va,unsigned site) {
     }
     eax=va;
     esp+=4;
+    if(site>=0x110ee7u && site<=0x111011u)esp+=4;
+}
+
+static void td_probe_direct(CPUContext *_xr_cpu,unsigned va) {
+    uint32_t source=eax;
+    td_probe_callback(_xr_cpu,va,0);
+    switch(va){
+    case 0x114270: eax=source;break;
+    case 0x114610: eax=1;break;
+    case 0x11510: case 0x114e0:{
+        int32_t a=MEM_READ32(esp),b=MEM_READ32(esp+4);
+        eax=(va==0x11510)?(a>b?a:b):(a<b?a:b);
+        break;
+    }
+    case 0x111cd0: esp+=4;break;
+    case 0x10d1c0: esp+=8;break;
+    case 0x12fa40: esp+=44;break;
+    default: break;
+    }
 }

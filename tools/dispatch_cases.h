@@ -1,12 +1,45 @@
 /* Include inside the existing native synthetic-RAM fixture. */
 extern bool td_dispatch_case(unsigned,bool);
-enum { DIRTY=0x75935c };
+enum { DIRTY=0x75935c, DISPATCH_SPAN=0x110000 };
 static void setup_dispatch(unsigned va,unsigned k) {
-    memset(mem.ram+BASE,0,AREA);
+    memset(mem.ram+BASE,0,DISPATCH_SPAN);
     thread.frame.esp=SP;
     put(SP,0xdeadbeef);
-    put(0x62d00,0);
+    put(0x62000,0);
     put(DIRTY,DIRTY); put(DIRTY+4,DIRTY);
+    if(va==0x110af0 || va==0x114e60){
+        enum { WORLD=0x68000, SLOT=0x69000, PLAYER=0x6a000, NEAR=0x6c000 };
+        thread.esi=WORLD;
+        put(SP+4,WORLD); put(SP+8,0x3d088889);
+        put(0x73a19c,1);
+        put(0x3b1904,k==0?0:0x42800000u);
+        put(WORLD+0x74,SLOT+0x80);put(WORLD+0x7c,PLAYER);
+        put(PLAYER,SLOT);put(PLAYER+0xcc4,SLOT+0x300);
+        put(NEAR,SLOT);put(NEAR+0x204,SLOT+0x100);
+        put(SLOT,0xbeef0000);put(SLOT+16,0xbeef0010);
+        put(WORLD+0xe6c8c,k%3+1);
+        for(unsigned i=0;i<3;i++){
+            put(WORLD+0xe6b80+i*4,NEAR);
+            put(SLOT+0xb0+i*4,0x3f800000u+i*0x20202u);
+            put(SLOT+0x130+i*4,0x3c800000u+k*0x801032u);
+        }
+        put(WORLD+0x1cb70,2);
+        put(WORLD+0x1cb74,4);
+        for(unsigned i=0;i<2;i++){
+            unsigned obj=WORLD+0x70+48*i;
+            put(obj+12,i?NEAR:PLAYER);
+            put(obj+0x24,0x40000000u);
+            put(obj+0x28,k&1?0x40800000u:0);
+            mem.ram[obj]=i?5:k;
+            put(WORLD+0xe5f4+i*8,0x10000u+i);
+            put(WORLD+0xe604+i*8,(k+i)&1);
+        }
+        put(WORLD+0xe6c80,k&1);put(WORLD+0x1cb80,SLOT);
+        put(WORLD+0xe6c84,(k>>1)&1);put(WORLD+0x26120,SLOT);
+        put(WORLD+0xe6c88,(k>>2)&1);put(WORLD+0x2cca0,SLOT);
+        put(WORLD+0xe9ca0,1u<<k);put(WORLD+0xc4380+k*0x780,SLOT);
+        put(WORLD+0xe9c9c,1u<<k);put(WORLD+0xd3380+(32+k)*0x4e0,SLOT);
+    }
     if(va>=0x1e0650 && va<=0x1e1690){
         enum { ROOT=BASE+0x400, A=ROOT+0x100, B=A+0x100, C=B+0x100 };
         /* Two siblings, grandchild and a mixture of parent and local flags. */
@@ -38,22 +71,23 @@ static void setup_dispatch(unsigned va,unsigned k) {
 }
 
 static void dispatch_cases(unsigned va){
-    static unsigned char seed[AREA], result[AREA];
+    static unsigned char seed[DISPATCH_SPAN], result[DISPATCH_SPAN];
     for(unsigned k=0;k<8;k++){
+        unsigned bytes=va>=0x1e0650?AREA:DISPATCH_SPAN;
         setup_dispatch(va,k);
         XrGuestThread initial=thread;
         CPUContext regs=cpu;
         unsigned first=get(DIRTY),last=get(DIRTY+4);
-        memcpy(seed,mem.ram+BASE,AREA);
+        memcpy(seed,mem.ram+BASE,bytes);
         bool oracle=td_dispatch_case(va,false);
         XrGuestThread expected=thread;
         CPUContext target=cpu;
         unsigned after=get(DIRTY),end=get(DIRTY+4);
-        memcpy(result,mem.ram+BASE,AREA);
-        memcpy(mem.ram+BASE,seed,AREA);
+        memcpy(result,mem.ram+BASE,bytes);
+        memcpy(mem.ram+BASE,seed,bytes);
         put(DIRTY,first);put(DIRTY+4,last);thread=initial;cpu=regs;
         bool ran=td_dispatch_case(va,true);
-        bool ok=oracle&&ran&&!memcmp(result,mem.ram+BASE,AREA)&&
+        bool ok=oracle&&ran&&!memcmp(result,mem.ram+BASE,bytes)&&
                 !memcmp(&thread,&expected,sizeof thread)&&!memcmp(&cpu,&target,sizeof cpu)&&
                 after==get(DIRTY)&&end==get(DIRTY+4);
         if(!ok&&!mismatched)mismatched=va;
@@ -66,4 +100,5 @@ static void dispatch_suite(void) {
     dispatch_cases(0x1e14d0); dispatch_cases(0x1e1530);
     dispatch_cases(0x1e15e0); dispatch_cases(0x1e1630);
     dispatch_cases(0x1e1690);
+    dispatch_cases(0x110af0); dispatch_cases(0x114e60);
 }
