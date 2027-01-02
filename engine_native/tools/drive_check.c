@@ -49,6 +49,16 @@ int main(int argc,char **argv){
     root=argv[1];
     load_assets();
     assert(assets.count==1013&&assets.sectors==36&&assets.playable==67&&assets.models==107);
+    for(unsigned i=0;i<assets.sectors;i++){
+        Sector *s=&assets.sector[i];
+        for(unsigned j=0;j<s->mesh.nv;j++){
+            V p=s->mesh.points[j].p;
+            assert(p.x>=s->lo.x&&p.x<=s->hi.x&&p.z>=s->lo.z&&p.z<=s->hi.z);
+        }
+    }
+    const Image road=assets.materials[111];
+    assert(road.rgba&&road.width==256&&road.height==256);
+    for(unsigned i=0;i<road.width*road.height;i++)assert(road.rgba[i*4+3]==255);
     unsigned measured=0,walls=0;
     for(unsigned j=0;j<assets.count;j++){
         Node n=assets.path[j],at=sample(assets.distance[j],0);
@@ -90,6 +100,7 @@ int main(int argc,char **argv){
         }
     }
 #ifdef TD_REFERENCE
+    puts("PASS 536 steering, 536 drift and 2144 strut comparisons");
     puts("PASS 67 x 8 x 4 generated sub_00121560 blocks");
 #endif
     puts("PASS projected hull overlap and separation on 67 models");

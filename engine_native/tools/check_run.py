@@ -63,6 +63,14 @@ def check(path):
                         r["size"] == size for r in views), f"target {size} in mode {mode}")
     if any(r["ok"] != "1" for r in views):
         print("WARNING: pixel probe failed. Check both windows visually.")
+    rear = events("native_rear")
+    require(rear and max(int(r["tv"]) for r in rear) >= 5000 and
+            all(int(r["tv"]) == 2 * int(r["drc"]) for r in rear),
+            "expected one rear draw per two solo TV frames")
+    if events("native_inputs"):
+        samples = events("native_vehicle")
+        require(any(int(r["boost"]) for r in samples), "missing boost")
+        require(any(int(r["slip_milli"]) > 0 for r in samples), "missing slip")
     profiles = events("native_profile")
     require(all(int(r["underruns"]) == 0 for r in profiles), "AX underrun")
     totals = {int(r["mode"]): r for r in profiles}

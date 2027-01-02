@@ -251,6 +251,9 @@ static void sector(const uint8_t *p,unsigned size){
         unsigned rgb=word(v+16)&0xffffff;
         V pos=xyz(v);
         pos.x=10000.f-pos.x;
+        if(!i)s->lo=s->hi=pos;
+        s->lo.x=fminf(s->lo.x,pos.x);s->lo.z=fminf(s->lo.z,pos.z);
+        s->hi.x=fmaxf(s->hi.x,pos.x);s->hi.z=fmaxf(s->hi.z,pos.z);
         m->points[i]=(Point){pos,fp(v+20),fp(v+24),((rgb&0xfefefe)>>1)+0x807870,word(v+12)};
     }
     /* PVS remap is keyed by shared material slot, with 0xff for absent groups. */
@@ -423,7 +426,12 @@ static void materials(void){
             if(tex>=0&&tex<len&&decode_image(image,data,len,(unsigned)tex)){
                 /* Glossy pavement stores a reflection mask in alpha. It
                    is opaque even at pixels with zero reflectivity. */
-                if(word(data+b)==1 && (word(data+b+36)&0x40))
+                /* C3_V1 also has unlit BC3 asphalt (slot 111). Its mask
+                   survives even when the reflection pass is disabled.
+                   Restrict this to the verified material and format. */
+                bool asphalt=k==111 && !word(data+b) && !word(data+b+36) &&
+                    word(data+tex+52)==15 && image->width==256 && image->height==256;
+                if(asphalt||(word(data+b)==1 && (word(data+b+36)&0x40)))
                     for(unsigned j=0;j<image->width*image->height;j++)
                         image->rgba[4*j+3]=255;
                 /* Projected shade and painted road markings overlay the

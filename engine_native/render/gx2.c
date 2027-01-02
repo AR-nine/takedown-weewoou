@@ -16,6 +16,9 @@ static bool hasFrame;
    original scan allocation and both contexts alive across mode changes. */
 static HalGX2Offscreen raceTV;
 static bool reduced;
+static const void *rearImage;
+static unsigned soloFrames,rearDraws;
+static bool trackRear;
 GX2ColorBuffer *__real_WHBGfxGetTVColourBuffer(void);
 GX2DepthBuffer *__real_WHBGfxGetTVDepthBuffer(void);
 void __real_WHBGfxFinishRenderTV(void);
@@ -104,6 +107,7 @@ bool graphics_init(void){
 }
 static void draw(HalView view,void *ctx){
     const State *s=ctx;
+    if(trackRear&&view==HAL_VIEW_AUXILIARY)rearDraws++;
     unsigned w=0,h=0;hal_gx2_target_size(&w,&h);
     GX2SetShaderMode(group.vertexShader->mode);
     GX2SetFetchShader(&group.fetchShader);GX2SetVertexShader(group.vertexShader);GX2SetPixelShader(group.pixelShader);
@@ -141,7 +145,17 @@ bool present(const State *s){
     HalDisplayState ds=hal_display_init();
     if(s->dual)hal_display_mode(&ds,HAL_TWO_PLAYER);
     reduced=raceTV.valid&&!s->dual&&(s->mode==RACE||s->mode==IMPACT||s->mode==PAUSE);
-    bool ok=hal_gx2_frame(hal_display_plan(&ds),draw,NULL,(void*)s);
+    trackRear=!s->dual&&(s->mode==RACE||s->mode==IMPACT);
+    if(!trackRear){rearImage=NULL;soloFrames=rearDraws=0;}
+    /* The HAL verifies image identity after WHB starts its DRC pass.
+       Only retain a successfully completed auxiliary image. */
+    bool ok=hal_gx2_frame_retain(hal_display_plan(&ds),draw,NULL,(void*)s,rearImage);
+    if(ok&&trackRear){
+        soloFrames++;
+        rearImage=soloFrames&1?WHBGfxGetDRCColourBuffer()->surface.image:NULL;
+        if(soloFrames==2||!(soloFrames%120))
+            xr_telemetry_note("telemetry=native_rear tv=%u drc=%u",soloFrames,rearDraws);
+    }
     reduced=false;
     return ok;
 }

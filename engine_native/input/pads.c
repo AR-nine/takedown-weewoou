@@ -31,6 +31,12 @@ void read_input(State *s,Pad p[2]){
         p[0].accept=s->age>=(s->capture&&s->mode==MENU?1500u:100u)&&s->mode<=ROUTE;
         p[0].gas=1;
         p[0].boost=s->runTicks>70;
+        /* Capture-only controller inputs. Leave normal LAN driving unchanged. */
+        if(s->capture&&s->mode==RACE&&s->runTicks>=350&&s->runTicks<380){
+            p[0].x=.65f;p[0].brake=1;p[0].boost=false;
+            if(s->runTicks==350)xr_telemetry_note("telemetry=native_inputs brake=1 steer=65");
+            return;
+        }
         p[0].x=limit(-s->cars[0].lane*.45f-s->cars[0].dx*.08f,-.8f,.8f);
     }
 #endif

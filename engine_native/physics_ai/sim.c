@@ -114,6 +114,12 @@ void advance(State *s,Pad p[2]){
         bool nearby=human||fabsf(gap(a->s,s->cars[0].s))<150||
             (s->dual&&fabsf(gap(a->s,s->cars[1].s))<150);
         dynamics(a,v,control,dt,s->mode==IMPACT&&i==s->struck,nearby);
+#ifdef NATIVE_LAN
+        if(!i&&s->capture&&s->mode==RACE&&
+           (s->runTicks==190||s->runTicks==379))
+            xr_telemetry_note("telemetry=native_vehicle tick=%u boost=%u slip_milli=%d",
+                s->runTicks,(unsigned)a->boosting,(int)(a->slip*1000));
+#endif
         float side=copysignf(1,a->lane);
         Node center=sample(a->s,0);
         float extent=v->hull.halfWidth;

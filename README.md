@@ -12,7 +12,7 @@ original resolution. The GamePad switches to a rear view during solo driving.
 
 | TV (1080p menu, 720p driving and impact) | GamePad · 854×480 |
 | --- | --- |
-| ![Drive menu on TV](docs/screenshots/tv_menu.png) | ![Drive menu on GamePad](docs/screenshots/gamepad_menu.png) |
+| ![Garage menu on TV](docs/screenshots/tv_menu.png) | ![Garage menu on GamePad](docs/screenshots/gamepad_menu.png) |
 | ![Driving on C3](docs/screenshots/tv_race_720p.png) | ![C3 rear view](docs/screenshots/gamepad_rear.png) |
 | ![Impact Time](docs/screenshots/tv_crash_720p.png) | ![Rear camera during impact](docs/screenshots/gamepad_crash.png) |
 
@@ -29,34 +29,56 @@ the recovered transmission calculations from the custom handling, traffic,
 collision response and camera. The original campaign, Crash 1 script and
 Takedown rules remain incomplete.
 
+### Original code coverage
+
+| Original function | Scope | In the race |
+| --- | --- | --- |
+| `sub_00132D10`, `sub_001AF250` | Property registration order and lookup | Yes |
+| `sub_00134710` | Field mapping for steering and both axles | Used as layout reference |
+| `sub_00121560` | Four transmission blocks | Yes, timed boost branch |
+| `sub_0011ECF0` | 0x0011F26A and 0x0011F33B ordinary steering | Yes |
+| `sub_0011ECF0` | 0x0011F593 slide target | Host comparison only |
+| `sub_00124080` | 0x00124288 spring and damper force | Host comparison only |
+
+The [host checks](engine_native/README.md#steering-drift-and-suspension-reference-slices)
+matched 536 steering cases, 536 slide targets and 2,144 wheel force inputs.
+The active suspension, drift model, road contact, impact impulse, camera
+and crash controls still use prototype logic. Original Aftertouch and
+Takedown scoring have not been verified or enabled.
+
 ### Verified transmission blocks
 
 The host differential check compared four blocks of `sub_00121560` against
 the locally generated C for 67 cars and eight inputs each. All 2,144 block
 comparisons passed. They cover engine speed slew (0x00121912), the torque
 curve (0x0012183F and 0x00121A00), boost multiplier (0x00121A69) and seed
-updates (0x00121AEA). They do not verify the whole transmission, steering,
+updates (0x00121AEA). They do not verify the whole transmission, full steering state machine,
 suspension, collisions, camera or Aftertouch. See the [reference test](engine_native/README.md#differential-transmission-checks).
 
 ### Cemu 2.6 verification
 
-The January 2, 2027 Vulkan run reached the finish after six impacts and
-8,976 driving and impact frames. The intro used H264DEC. The log recorded
-zero AX underruns and no GX2 fence waits or stalls. The dual-target test
-used a 1080p menu, a 720p solo race and an 854x480 rear camera. Hardware
-frame pacing and decoder buffer placement require a separate Wii U run.
+The final January 2, 2027 Vulkan run reached the finish with six impacts,
+36 sectors and 8,961 driving and impact frames. H264DEC started. The log
+recorded zero AX underruns and no GX2 fence waits or stalls. The input
+test registered boost at tick 190 and slip of 0.486 at tick 379. This
+exercises the prototype and does not establish original drift or Aftertouch.
 
 | Mode | Frames | Mean FPS | Mean frame time |
 | --- | ---: | ---: | ---: |
-| Menu | 1,496 | 59.82 | 16.716 ms |
-| Garage | 102 | 60.33 | 16.575 ms |
-| Driving | 8,311 | 59.78 | 16.727 ms |
-| Impact | 665 | 59.89 | 16.698 ms |
+| Menu | 1,494 | 59.67 | 16.760 ms |
+| Garage | 102 | 60.34 | 16.574 ms |
+| Driving | 8,387 | 59.82 | 16.716 ms |
+| Impact | 574 | 57.66 | 17.343 ms |
 
-Cemu's internal pixel probe returned zeros. F12 captured both targets.
-The menu pair came from a second launch of the same LAN build. Some
-hillside and bridge sections have visible holes in the surrounding terrain
-and road surface. The screenshots show individual frames only.
+The last paired counters recorded 8,880 TV draws and 4,440 rear draws.
+The 854x480 rear camera reuses the previous frame on alternate solo
+driving and impact frames. This measures render cadence in Cemu. Hardware
+frame pacing still requires a Wii U test.
+
+The pixel readback probe returned zeros. The gallery uses Cemu F12 pairs
+from the first verification run (garage) and the final run (driving and
+impact). The second build fixes alpha rejection on C3 road material 111.
+The captures do not rule out missing geometry elsewhere on the route.
 
 ## Reference port
 

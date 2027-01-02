@@ -49,7 +49,10 @@ resource layouts. Other regions and revisions have not been tested.
   5 of the C3 route block in `Gamedata.bgd` supplies 1,013 pairs of edge
   indices. Their midpoints, widths and cross slopes define a closed route
   with 6,412 m of horizontal distance. North and South select different
-  starting stations. An unsupported route stops loading. Only the header
+  starting stations. Visibility now uses the nearest point of the XZ
+  vertex bounds. Testing the archive origin alone could reject geometry
+  less than 840 m away. The unlit BC3 road material in C3 slot 111 now
+  draws opaque even when the reflection mask has low alpha. An unsupported route stops loading. Only the header
   of `CRASH1.RWS` is validated. Its original event script is not executed.
 * Wheel and wall rays query an 8 m spatial grid of triangles from the
   sector draws. Decals are excluded. Wheel rays use the route elevation to
@@ -117,7 +120,10 @@ manual takeover until relaunch.
   camera timing, steering during impact and debris are local implementations.
   Original Aftertouch, Shunt, Slam and Takedown scoring are not implemented.
   Road Race lasts 150 simulation seconds. Crash Mode ends after one impact.
-* CPU1 renders a snapshot while CPU2 works. Both cameras reuse the same
+* CPU1 renders a snapshot while CPU2 works. Solo race and impact redraw the auxiliary camera every second TV frame.
+  The HAL checks the retained DRC image identity and redraws on replacement.
+  Menus and two-player mode redraw both views every frame. The scan rate
+  stays unchanged. The two views reuse the same
   256-byte-aligned meshes and GX2 display lists. The HAL matrix shader
   transforms vertices. Paired Singles project relative positions for
   camera culling. WHB keeps the scan mode selected at boot. On 1080p
@@ -212,12 +218,34 @@ The native caller only supplies timed boost. It derives elapsed time from
 the local timer. Register fixtures do not validate that caller, the rest
 of the transmission or the live Xbox vehicle layout.
 
+### Steering, drift and suspension reference slices
+
+The same command reads `recomp_0010.c` beside `recomp_0011.c`. Each of
+67 cars supplies eight input fixtures. Steering and drift produce 536
+comparisons each. Four wheel positions give 2,144 strut comparisons.
+These tests target isolated host arithmetic with floating-point contraction
+disabled. They do not check a PowerPC trace against an Xbox recording.
+
+* `sub_00132D10` registers the five steering fields at +148..+158 (hex).
+  `sub_00134710` copies them to +1378..+1388. The normal branch of
+  `sub_0011ECF0` at 0x0011F26A limits the angle and the per-update input
+  change. The output at 0x0011F36A uses the sign convention of the original
+  X axis. The native adapter mirrors it for the existing scene coordinates.
+  Forced steering lock and the full state machine are not ported.
+* 0x0011F593 in the same function computes the slide target at +1440.
+  The test supplies the absolute dot product and the input registers.
+* `sub_00124080` at 0x00124288 combines spring and damper contributions.
+  The test provides the extension and contact speed from a fixture.
+  The last two slices remain isolated because the runtime does not yet
+  reproduce their upstream collision and orientation data.
+
 ### Screenshot workflow
 
 Follow [the paired capture rule](../AGENTS.md) for visual and architecture
 changes. Capture the final integrated build in a visible Cemu window with
 the GamePad window open. Use F12 with screenshot saving enabled. The optional
-LAN flag `native-capture.flag` at the SD root extends the DRIVE menu to 25 s.
+LAN flag `native-capture.flag` at the SD root extends the DRIVE menu to 25 s
+and applies a brief brake and steer input during the test drive.
 Remove it for normal runs. From the project root import three TV PNGs with
 their GamePad companions and check the gallery.
 

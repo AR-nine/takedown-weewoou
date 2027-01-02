@@ -93,7 +93,10 @@ static void scenery_pass(const SceneCamera *camera,bool decals){
         const Sector *s=assets.sector+j;
         const Mesh *m=world+j;
         if(!m->ni)continue;
-        float dx=s->center.x-camera->pos.x,dz=s->center.z-camera->pos.z;
+        /* Some C3 sectors extend more than 990 m from the archive origin.
+           Cull only if the entire vertex bounds are outside the draw range. */
+        float dx=limit(camera->pos.x,s->lo.x,s->hi.x)-camera->pos.x;
+        float dz=limit(camera->pos.z,s->lo.z,s->hi.z)-camera->pos.z;
         if(dx*dx+dz*dz>840*840)continue;
         GX2SetAttribBuffer(0,m->nv*sizeof(Vertex),sizeof(Vertex),m->v);
         for(unsigned k=0;k<s->groups;k++){

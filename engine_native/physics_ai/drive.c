@@ -62,6 +62,44 @@ static float transmission(Car *c,const Vehicle *car,float gas,float dt,bool boos
     return (float)(jitter*v[FIRST+c->gear-1]*final*v[TORQUE]*factor*gas);
 }
 
+/* sub_0011ECF0 0x0011F26A..0x0011F309 and 0x0011F33B..0x0011F36A.
+   Ordinary steering branch, no forced lock. sub_00134710 copies the five
+   tuning fields to vehicle +1378..1388. Input +1408, history +1424.
+   Keep signed output +1164 in degrees until the local renderer boundary. */
+static float steering_deg(const float *v,float speed,float request,float *history){
+    float angle=v[V_MAX]-(speed-v[V_MIN])*1.4f; /* 0x003925A4 */
+    if(v[ANGLE_MIN]>angle)angle=v[ANGLE_MIN];
+    if(angle>v[ANGLE_MAX])angle=v[ANGLE_MAX];
+    float delta=request-*history;
+    if(request>*history){
+        if(delta>v[RESPONSE])request=*history+v[RESPONSE];
+    }else if(0.f-v[RESPONSE]>delta)request=*history-v[RESPONSE];
+    *history=request;
+    return 0.f-request*angle;
+}
+
+/* sub_0011ECF0 0x0011F593..0x0011F638. Inputs at ESP+10 (absolute
+   direction dot product), EBX+13D0, XMM1, EBX+1404 and EBX+1414.
+   Requires the original drift state and body orientation. Keep isolated
+   until those inputs are available. */
+static inline float slide_target(const float *v,float dot_abs,float scale,float input,
+                                 float pedal,float pressure){
+    float slide=(input-dot_abs/scale)*(v[SLIDE_MAX]-v[SLIDE_MIN]);
+    slide+=v[SLIDE_MIN];
+    slide+=pedal;
+    if(pressure>.5f)slide-=pressure-.5f;
+    if(v[SLIDE_MIN]>slide)slide=v[SLIDE_MIN];
+    if(slide>v[SLIDE_MAX])slide=v[SLIDE_MAX];
+    return slide;
+}
+
+/* sub_00124080 0x00124288..0x001242B4, after the transform call.
+   ESP+0xA4 is extension relative to rest, +0x88 is contact speed.
+   See sub_00134710 at 0x0013471C for the two axle parameter sets. */
+static inline float strut_force(float extension,float speed,float stiffness,float damping){
+    return (0.f-extension*stiffness)+speed*damping;
+}
+
 /* Integrate each spring against the local road. Use axle distances to
    distribute supported mass, keeping compression relative to static sag. */
 static void suspension(Car *a,const Vehicle *car,float dt){
@@ -120,9 +158,8 @@ void dynamics(Car *a,const Vehicle *car,Pad p,float dt,bool aftertouch,bool near
         if(gas==0&&!aftertouch)force+=v[COAST];
         float cap=boost?v[BOOST_MPH]/MPH:v[MAXIMUM]*RADIANS*car->radius/(v[FINAL]*v[FIRST+car->tune.gears-1]);
         a->speed=limit(speed+dt*fminf(force/v[MASS],v[ACCEL]*9.81f),0,fmaxf(cap,speed-dt*9.81f));
-        float t=limit((speed-v[V_MAX])/fmaxf(.001f,v[V_MIN]-v[V_MAX]),0,1);
-        float target=p.x*(v[ANGLE_MAX]+(v[ANGLE_MIN]-v[ANGLE_MAX])*t)*(PI/180);
-        a->steer+=(target-a->steer)*limit(dt/v[RESPONSE],0,1);
+        /* The scene loader mirrors X, so invert the signed wheel angle. */
+        a->steer=-steering_deg(v,speed,p.x,&a->stick)*(PI/180);
         bool drift=p.brake>0&&speed*MPH>=v[DRIFT_SPEED];
         a->slip+=(limit(drift?fabsf(p.x)*v[SLIDE_MAX]:0,0,1)-a->slip)*limit(dt/v[RESPONSE],0,1);
         a->dx+=(speed*sinf(a->steer)-a->dx)*limit(dt*(1-a->slip)/v[RESPONSE],0,1);

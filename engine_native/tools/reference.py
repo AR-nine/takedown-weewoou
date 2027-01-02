@@ -26,6 +26,11 @@ def constant(addr):
     raise ValueError(hex(addr))
 
 
+steering = (args.generated.parent / "recomp_0010.c").read_text(encoding="utf8").split(
+    "void sub_0011ECF0(")[1].split("void sub_")[0]
+strut = args.generated.read_text(encoding="utf8").split("void sub_00124080(")[1].split("void sub_")[0]
+force = strut.split("loc_0012427E:")[1].split("XMM_STORE(edi + -32, xmm0);")[1]
+force = force[force.index("xmm0 = XMM_SCALAR"):force.index("xmm1 = XMM_MEM(edi)")]
 h = """
 typedef struct {float f[4];} Reg;
 #define XMM_SCALAR(a) ((Reg){{a}})
@@ -42,7 +47,7 @@ static void same(float a,float b){assert(!memcmp(&a,&b,4));}
 static void reference_check(const float *v){
     static union {unsigned u; float f;} ram[0x400000/4];
 """
-for address in (0x38994c, 0x3b1684, 0x3b1730, 0x3a55f8):
+for address in (0x3925a4, 0x38994c, 0x3b1684, 0x3b1730, 0x3a55f8):
     h += f"    MEM_WRITEF({address},{constant(address)});\n"
 h += """
     for(unsigned i=0;i<8;i++){
@@ -84,6 +89,40 @@ loc_00121AEA:
 """ + block("1AEA","    fp_push").split(":",1)[1] + text.split("loc_00121AEA:")[1].split("/* fild */")[1].split("    eax = MEM_READ32")[0] + """
         torque_seed(seeds);
         assert(seeds[0]==MEM_READ32(esi+0x68)&&seeds[1]==MEM_READ32(esi+0x6c));
+        unsigned ebx=16384;
+        float history=i&1?-.25f:.25f, request=(float)i*.25f-1.f;
+        speed=i*12.f;
+        for(unsigned k=0;k<5;k++)MEM_WRITEF(ebx+0x1378+4*k,v[44+k]);
+        MEM_WRITEF(ebx+0x1408,request);
+        MEM_WRITEF(ebx+0x1424,history);
+        MEM_WRITEF(esp+0x10,speed);
+        xmm4=XMM_SCALAR(0);
+""" + steering[steering.index("loc_0011F26A:"):steering.index("loc_0011F309:")] + """
+loc_0011F309:
+""" + steering[steering.index("loc_0011F33B:"):steering.index("esi = ebx + 0x1448;")] + """
+        same(steering_deg(v,speed,request,&history),MEM_READF(ebx+0x1164));
+        same(history,MEM_READF(ebx+0x1408));
+        float dot_abs=fabsf(request),scale=.75f,pedal=i*.03125f,pressure=i*.125f;
+        MEM_WRITEF(esp+0x10,dot_abs);
+        MEM_WRITEF(ebx+0x13d0,scale);
+        MEM_WRITEF(ebx+0x1390,v[50]);
+        MEM_WRITEF(ebx+0x1394,v[51]);
+        MEM_WRITEF(ebx+0x1404,pedal);
+        MEM_WRITEF(ebx+0x1414,pressure);
+        xmm1=XMM_SCALAR(1);
+""" + steering[steering.index("xmm0 = XMM_SCALAR",steering.index("fp_pop();",steering.index("loc_0011F54C:"))):steering.index("loc_0011F638:")] + """
+        same(slide_target(v,dot_abs,scale,1,pedal,pressure),MEM_READF(ebx+0x1440));
+        for(unsigned wheel=0;wheel<4;wheel++){
+            unsigned j=wheel<2?1:5;
+            float ext=v[j+1]*request, velocity=(float)wheel-request;
+            MEM_WRITEF(esp+0xa4,ext);
+            MEM_WRITEF(esp+0x74,v[j+2]);
+            MEM_WRITEF(esp+0x88,velocity);
+            MEM_WRITEF(esp+0x8c,v[j+3]);
+            xmm1=XMM_SCALAR(0);
+""" + force + """
+            same(strut_force(ext,velocity,v[j+2],v[j+3]),MEM_READF(esp+0xa0));
+        }
     }
 }
 """

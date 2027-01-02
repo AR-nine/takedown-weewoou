@@ -30,7 +30,7 @@ typedef struct { V p; float u,v; unsigned color,normal; } Point;
 typedef struct { Point *points; uint16_t *indices; unsigned nv,ni; } Model;
 typedef struct { unsigned first,count,material; } Surface;
 typedef struct {
-    Model mesh; V center;
+    Model mesh; V center,lo,hi;
     Surface draws[MAX_GROUPS];
     unsigned groups;
 } Sector;
@@ -66,7 +66,7 @@ extern Assets assets;
 typedef enum { INTRO,MENU,GARAGE,ROUTE,RACE,IMPACT,PAUSE,RESULTS } Mode;
 typedef struct {
     float s,lane,dx,speed,boost,roll,ride,spring,damage,spin,slip;
-    float omega,shift,upHold,downHold,steer,pitch,vertical[4],travel[4],kick;
+    float omega,shift,upHold,downHold,steer,stick,pitch,vertical[4],travel[4],kick;
     float crushX,crushZ;
     unsigned seed[2];
     int gear,invulnerable;
