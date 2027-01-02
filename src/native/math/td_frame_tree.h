@@ -9,7 +9,11 @@ static inline void td_frame_affine(CPUContext *_xr_cpu) {
     ecx=MEM_READ32(esp+16);
     ebx=MEM_READ32(esp+12);
     eax=MEM_READ32(esp+8);
-    RecompXmm a=XMM_MEM(ebx),b=XMM_MEM(ebx+16),c=XMM_MEM(ebx+32),d=XMM_MEM(ebx+48);
+    RecompXmm source[4];
+    const uint8_t *rows=xr_vector_span(_xr_cpu,ebx,64,XR_ACCESS_READ);
+    if(rows)memcpy(source,rows,64);
+    else for(unsigned i=0;i<4;i++)source[i]=XMM_MEM(ebx+i*16);
+    RecompXmm a=source[0],b=source[1],c=source[2],d=source[3];
     RecompXmm ab=td_ps_interleave(0,a,b),cd=td_ps_interleave(0,c,d);
     xmm1=XMM_MOVE_LOW_TO_HIGH(td_ps_interleave(2,a,b),td_ps_interleave(2,c,d));
     xmm4=XMM_MOVE_LOW_TO_HIGH(ab,cd);
@@ -99,7 +103,13 @@ static void td_frame_descend(CPUContext *_xr_cpu,bool notify) {
             PUSH32(esp,ebx);
             PUSH32(esp,eax);
             PUSH32(esp,notify?0x001e14b5u:0x001e1677u);
-            td_frame_descend(_xr_cpu,notify);
+            if(eax)td_frame_descend(_xr_cpu,notify);
+            else{
+                /* A null child only saves ESI and returns. Preserve the
+                 * guest stack write without growing the host stack. */
+                MEM_WRITE32(esp-4,esi);
+                esp+=4;
+            }
             esi=MEM_READ32(esi+0x9c);
             esp+=8;
         }while(esi);
