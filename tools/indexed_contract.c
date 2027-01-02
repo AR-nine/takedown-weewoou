@@ -67,6 +67,7 @@ static bool verify(unsigned start,unsigned n){
 }
 
 extern bool td_indexed_ready(CPUContext *);
+extern bool td_inline_ready(CPUContext *);
 
 
 
@@ -281,6 +282,28 @@ int main(void){
     check(td_inline(&cpu,FRAME,RING)==RING+108&&get(RING)==XR_NATIVE_INLINE_TAG&&
           xr_native_batch(get(RING),mem.ram+RING+4,28,&packet)&&packet.prim==8&&
           packet.arg==6&&!memcmp(mem.ram+RING+12,mem.ram+SOURCE+2,96));
+    for(unsigned j=0;j<8;j++){
+        unsigned start=RING+4*j,words=24*6,size=4*words;
+        setup(start,24);
+        thread.frame.esp=FRAME+4;
+        thread.esi=0xdead0000;thread.ebp=0xabcd;
+        put(FRAME+4,0x1d7d6e);put(FRAME+8,8);
+        put(FRAME+16,SOURCE+2);put(FRAME+20,24);
+        put(0x35fb50,0x20);
+        check(!td_inline_ready(&cpu)&&get(DEVICE)==start&&thread.frame.esp==FRAME+4);
+        put(0x35fb50,0x50);
+        for(unsigned i=0;i<size;i++)mem.ram[SOURCE+2+i]=(uint8_t)(j+i*11);
+        unsigned past=size-((start+12+size-((start+12+31)&~31u))%64);
+        check(td_inline_ready(&cpu)&&get(DEVICE)==start+20+size&&get(DEVICE+8)==0&&
+              thread.frame.esp==FRAME+24&&thread.frame.eax==0x800&&thread.frame.edx==0&&
+              thread.esi==0xdead0000&&thread.ecx==size&&thread.ebp==FRAME-52&&
+              get(FRAME)==0xabcd&&get(FRAME-48)==0x34fea6&&get(FRAME+16)==start+12&&
+              get(start)==XR_NATIVE_INLINE_TAG&&
+              xr_native_batch(get(start),mem.ram+start+4,words+4,&packet)&&
+              packet.prim==8&&packet.count==24&&packet.arg==6&&
+              !memcmp(mem.ram+start+12,mem.ram+SOURCE+2,size)&&
+              !memcmp(cpu.mm,mem.ram+SOURCE+2+past-64,64));
+    }
 #ifdef TD_NATIVE_FIXTURE
     XrGuestPages *pages=xr_pages_create(&mem,0x200000,0x200000);
     XrMounts mounts={".",".",".","."};

@@ -397,6 +397,15 @@ def display(unit, chunk):
 
 
 def nonindexed(unit):
+    # The clean immediate path mirrors the inactive stream validator and
+    # the final MMX burst without calling the translated device functions.
+    for va, expected in (
+        ("003591F0", "c46c2a1316817eb216f67e2fa2ee428a42fc7912d86adf49c028b73c52fc022a"),
+        ("0034FCF0", "2370f44cd07dd8ce648396cfd09ceba2702c064992866d06187db0a40154e90e")):
+        sig = f"void sub_{va}(void)\n{{\n"
+        part = unit.split(sig)
+        if len(part) != 2 or hashlib.sha256((part[1].split("\n}", 1)[0] + "\n").encode()).hexdigest() != expected:
+            raise ValueError(f"Changed immediate ABI {va}, try -NoHle")
     # Device setup and the first possible ring wrap remain on the
     # translated paths. Inline skips only a single packed reservation.
     for va, digest, entry, code in (
@@ -533,6 +542,14 @@ def main(src, out):
             proto = "extern void td_rear_pose(CPUContext *);\n"
             unit = unit.replace(sig + scene, proto + sig + scene.replace(marker, pose))
         if chunk == 19:
+            sig = "void sub_001D7D50(void)\n{\n"
+            original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
+            if unit.count(sig) != 1 or hashlib.sha256(original.encode()).hexdigest() != (
+                    "2c2940969bfebd4ebbddcbcb7b84670c5600ef4a5cb1bcb32c84d6df763918cf"):
+                raise ValueError("Changed immediate wrapper, try -NoHle")
+            call = "RECOMP_ABI_CALL(0x0034FD80u, sub_0034FD80);"
+            patched = original.replace(call, "if (!td_inline_ready(_xr_cpu)) { " + call + " }")
+            unit = unit.replace(sig + original, "extern bool td_inline_ready(CPUContext *);\n" + sig + patched)
             sig = "void sub_001D7D10(void)\n{\n"
             original = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
             if unit.count(sig) != 1 or hashlib.sha256(original.encode()).hexdigest() != (
