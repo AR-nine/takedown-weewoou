@@ -127,3 +127,4 @@ wiiu_cache/
 !/tools/check_release.py
 
 !/tools/prune_build.py
+!/src/native/graphics/material_cache.c
