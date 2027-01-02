@@ -297,7 +297,8 @@ TD_NATIVE_ENTRY(00110AF0){
     edx=MEM_READ32(manager+0x1cb74);
     PUSH32(esp,0x110ad0); PUSH32(esp,8); PUSH32(esp,edx);
     eax=manager+0xe5f0; PUSH32(esp,eax);
-    TD_STEP_CALL(002434C0,0x110b87);
+    PUSH32(esp,0x110b87);
+    TD_NATIVE_CALL(002434C0);
     eax=MEM_READ32(manager+0x1cb74);
     esp+=16;
     MEM_WRITE32(manager+0xe9c90,edi);

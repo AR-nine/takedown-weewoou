@@ -7,6 +7,125 @@ static void setup_dispatch(unsigned va,unsigned k) {
     put(SP,0xdeadbeef);
     put(0x62000,0);
     put(DIRTY,DIRTY); put(DIRTY+4,DIRTY);
+    switch(va){
+    case 0x13C10:
+    case 0x38BC0:
+    case 0x3B060:
+    case 0x13BD0:
+    case 0x328B0:
+    case 0x328F0:
+    case 0x40AE0:
+    case 0x3FE10:
+    case 0x13D10:
+    case 0x19FB0:
+    case 0x48680:
+    case 0x11000:
+    {
+        thread.frame.eax=0x68000;thread.ecx=0x68400;thread.frame.edx=0x68800;
+        put(SP+4,0x68800);
+        for(unsigned i=0;i<96;i++){
+            unsigned bits=((i+k)&1?0xbe800000u:0x3f000000u)+(i+5*k)*51321;
+            put(0x68000+i*4,k==0?0:bits);
+            put(0x68400+i*4,bits+4519);
+            put(0x68800+i*4,bits^0x80000000u);
+        }
+        put(0x3b191c,k&1?0x41800000:0x3c000000);
+        put(0x3a34b8,0x3fb504f3);put(0x3b168c,0x3f800000);
+        put(0x384208,0x3f800000);
+        cpu.xmm[0].f[0]=((float)k-4)*.5f;
+        if(va==0x48680)put(SP+4,0x3d000000+k*0x00800000);
+        if(va==0x11000){put(SP+8,8+4*k);put(SP+12,k);put(SP+16,0x21000);}
+        if((va==0x13bd0||va==0x328b0)&&k>=5)thread.frame.eax=thread.ecx+4*(k-5);
+        if(va==0x3fe10&&k==7)thread.frame.eax=thread.frame.edx+4;
+        return;
+    }
+    }
+    switch(va){
+    case 0xFF030:
+    case 0xFF090:
+    case 0x106630:
+    case 0x106600:
+    case 0x104840:
+    case 0x109E40:
+    case 0x111AC0:
+    case 0x121B50:
+    case 0x10E610:
+    case 0x102B80:
+    {
+        thread.frame.eax=0x68000;thread.ecx=0x69000;thread.frame.edx=0x6a000;
+        for(unsigned i=0;i<0x3000;i+=4)
+            put(0x68000+i,((i/4+k)&1?0xbe800000u:0x3f000000u)+(i+k*100)*273);
+        put(SP+4,0x69000);
+        put(0x68204,0x6a000);put(0x69204,0x6a000);put(0x6acc4,0x6b000);
+        put(0x60ea20,0xbf000000+k*987);
+        put(0x6c014,(k<<16)|(k<<8)|(k%3));
+        if(va==0x111ac0){
+            thread.ecx=k;
+            put(0x68000+0x1cb74,k*2);
+            memset(mem.ram+0x68000+0xe5f0,0xca,0x9900);
+        }
+        if(va==0x121b50){
+            put(SP+4,0x3f400000+k*789);
+            put(0x69084,k);put(0x69020,0x3f400000);
+            put(0x69028,k&1?0x40000000:0xc0000000);put(0x3b17b8,0x3f800000);
+            cpu.xmm[2].f[0]=(float)k*.25f;
+        }
+        if(va==0xff090&&k==0){put(0x69000,0x80000000);put(0x69004,0xffc12345);}
+        return;
+    }
+    }
+    switch(va){
+    case 0x243450:
+    case 0x2434C0:
+    {
+        const unsigned sizes[]={0,1,2,8,9,17,64,255};
+        unsigned size=va==0x243450?k+1:k<8?sizes[k]:9+((k*787u)%1500);
+        unsigned seed=0x614c624du^k;
+        for(unsigned j=0;j<size;j++){
+            seed=seed*1664525u+1013904223u;
+            unsigned rank=k==6?j%4:k==5?size-j:((j*31+k)%53);
+            if(k>=8){
+                switch(k%5){
+                case 0:rank=j;break;
+                case 1:rank=size-j;break;
+                case 2:rank=1;break;
+                case 3:rank=(seed>>16)%3;break;
+                default:rank=(seed>>16)%201;break;
+                }
+            }
+            put(0x68000+8*j,rank==42?0x7fc00000:0x3f000000+rank*45521);
+            put(0x68004+8*j,0x01000000u*(j+1)+j);
+        }
+        put(SP+4,0x68000);
+        if(va==0x243450){thread.frame.eax=0x68000+(size-1)*8;put(SP+8,8);put(SP+12,0x110ad0);}
+        else{put(SP+8,size);put(SP+12,8);put(SP+16,0x110ad0);}
+        return;
+    }
+    }
+    switch(va){
+    case 0xFAD30:
+    case 0xF9C00:
+    case 0xFB810:
+    case 0x1E0950:
+    {
+        put(SP+4,0x61000);
+        if(va==0x1e0950){
+            put(0x61004,k?0x61000:0);
+            put(0x61008,k&1?0x61008:0x61040+16*k);
+            put(0x6100c,k&2?0x61008:0x61140+16*k);
+            return;
+        }
+        thread.ecx=0x61080;thread.frame.edx=0x61090;thread.esi=0x610a0;
+        cpu.xmm[1].f[0]=k*3.25f-.5f;
+        put(0x3b168c,0x3f800000);put(0x409884,0x42000401+995*k);
+        put(SP+8,0x80000000u+k);put(SP+12,0x3e000000+11213*k);put(SP+16,0x610b0);
+        for(unsigned j=0;j<16;j++){
+            put(0x61080+4*j,((k+j)&1?0xc1200000u:0x3fa00000u)+56549*k+j*173);
+            if(j<4)put(0x557990+4*j,0x40101010+j+k*301);
+        }
+        return;
+    }
+    }
     if(va==0x121C00){
         thread.frame.eax=0x68000;thread.ecx=0x68100;
         for(unsigned j=0;j<4;j++){
@@ -276,8 +395,10 @@ static void setup_dispatch(unsigned va,unsigned k) {
 
 static void dispatch_cases(unsigned va){
     static unsigned char seed[DISPATCH_SPAN], result[DISPATCH_SPAN];
-    for(unsigned k=0;k<8;k++){
-        unsigned bytes=va>=0x1e0650?AREA:DISPATCH_SPAN;
+    unsigned cases=va==0x2434c0?48:8;
+    for(unsigned k=0;k<cases;k++){
+        unsigned bytes=(va==0x243450||va==0x2434c0)?0xc000:
+                       va>=0x1e0650?AREA:DISPATCH_SPAN;
         setup_dispatch(va,k);
         XrGuestThread initial=thread;
         CPUContext regs=cpu;
@@ -300,6 +421,38 @@ static void dispatch_cases(unsigned va){
 }
 
 static void dispatch_suite(void) {
+    dispatch_cases(0xFAD30);
+    dispatch_cases(0xF9C00);
+    dispatch_cases(0xFB810);
+    dispatch_cases(0x1E0950);
+
+    dispatch_cases(0x243450);
+    dispatch_cases(0x2434C0);
+
+    dispatch_cases(0xFF030);
+    dispatch_cases(0xFF090);
+    dispatch_cases(0x106630);
+    dispatch_cases(0x106600);
+    dispatch_cases(0x104840);
+    dispatch_cases(0x109E40);
+    dispatch_cases(0x111AC0);
+    dispatch_cases(0x121B50);
+    dispatch_cases(0x10E610);
+    dispatch_cases(0x102B80);
+
+    dispatch_cases(0x13C10);
+    dispatch_cases(0x38BC0);
+    dispatch_cases(0x3B060);
+    dispatch_cases(0x13BD0);
+    dispatch_cases(0x328B0);
+    dispatch_cases(0x328F0);
+    dispatch_cases(0x40AE0);
+    dispatch_cases(0x3FE10);
+    dispatch_cases(0x13D10);
+    dispatch_cases(0x19FB0);
+    dispatch_cases(0x48680);
+    dispatch_cases(0x11000);
+
     dispatch_cases(0x110AD0);
     dispatch_cases(0x1A6610);
     dispatch_cases(0x1A4150);

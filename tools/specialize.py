@@ -29,6 +29,34 @@ MATH = {"00031E10": "native/graphics/td_automesh",
 # Native dispatchers have recursive guest callbacks. Their synthetic fixtures
 # compare complete guest side effects without invoking an external callback twice.
 DISPATCH = {
+    "000FAD30": (9, "42d852a75f70a5b79db0479fb765a9dbc8e111bb304a76b44f0dd10546cbd862"),
+    "000F9C00": (9, "f900c87d01c1e0fef7da5e222d09a083b69473bf5c9c5000bad1dbb8173900c0"),
+    "000FB810": (9, "600edf492192caac1ca342cadf4b500b5dcf72c4cfcc0893183aa6f228ea5cac"),
+    "001E0950": (19, "9511a96ba1b38256e1f3a26e6c9abb0c45e831511b4769a5484d9210771b4311"),
+    "00243450": (27, "c7ad84debc955600ea1824cf88ab4b26efa763734b40e77a5a04975e55ed3476"),
+    "002434C0": (27, "60895ca2edcfa9257516bfd691e4f14b719abb092f40ac21afca90ba4f3427a2"),
+    "000FF030": (9, "95d515c57bd3c9dd15b1a623d09871a6eac60ccdfde69a5b2da1c9b088e95305"),
+    "000FF090": (9, "a3ec84e7cc209b4221b8a2c4d1b57e736f8668f39180e466e24b0f6c293ab641"),
+    "00106630": (10, "72461aec793f38acc005fa832eccd9ca9c9587e70b734497c3400c405958afe2"),
+    "00106600": (10, "3e07e2e74e951b2151b4313aff8b3886f06c8b34248e3f2feffeced461526250"),
+    "00104840": (10, "0319a42f06a1d66f58d50ec1aecca5898f8a58f98a4715768ecbfb4054003c5f"),
+    "00109E40": (10, "c7985500e2d8fd0faa9bde68d18af76833cb8eb659993d7cdde9f6ac31d42587"),
+    "00111AC0": (10, "74eaa4df64afa8419b8a9cc44a739b0da7c9a62c97d1707e45e917c152a5a49d"),
+    "00121B50": (11, "6244b301762731ca0bfdb1861c73e717dbad6da5271d309718c6832956f23035"),
+    "0010E610": (10, "330173b883f7c324abbb15c4125b3e0c21b4628e9a32a304767cb435331a0222"),
+    "00102B80": (10, "8b4e0030ed1841d3bea0b1f0b4c38c043c169e20bfbe81cec43189a1a6070f61"),
+    "00013C10": (0, "e6518670d3599dfdd0d2cd8896dd960dead75afa6048eea6781b29b766c3c111"),
+    "00038BC0": (2, "ea47617a5253842adffd8ea63a0ea37e8d3addb0bb6a336555155a8878444902"),
+    "0003B060": (2, "317036e894d7a53406f99be4afc9c93a585452775bb4b5e7a49a8538f3ecf1bb"),
+    "00013BD0": (0, "79d0acd92484da7763eb613d0bcb615c0d7d58da2ae0b50de859a8ff750c6301"),
+    "000328B0": (2, "1590fcb99aa58aa032d6ebcba2203f027d31256df94b38e6cbdddbe4073a9820"),
+    "000328F0": (2, "9e8f08d34d392ce076abc4d22d9d727987cd4da96e9606826d97bbce2fbe20e7"),
+    "00040AE0": (2, "13118950c8e7db90ae6510d61d42da64dd2534ac9eb7d83522a57275a7bac8cc"),
+    "0003FE10": (2, "507eda5cb4764d47985d01af6aa46be61d7c78c9be92e141c854fa1d88267797"),
+    "00013D10": (0, "62e41d70ef16cb871d34cbcdd7000f0d094aecd431fb106d36089a6dd4a5d4fe"),
+    "00019FB0": (0, "b2b71cf6d454e0b282d93573f32193d11e08c75fa579b0aa610ef701be43af75"),
+    "00048680": (3, "89ad5ac77b00a0a23787e75f26bb18c6a7525a0c5a68dc06ae071bec05eb7ab0"),
+    "00011000": (0, "fff550ffef4c5a256c6738e63e822c24f9a8855ff1a27877f997b40289c6b938"),
     "00110AD0": (10, "5685192b746adc919a3212300ec1610fe3fcb84a0188ed59bb378390179e3a62"),
     "001A6610": (15, "790b3012b52183091e4cdaea4ea5f3ae29e30a7382926a121180182652820c38"),
     "001A4150": (15, "3a87ce57e8dfe51f9c10e69c0e5b4cc052f930d3be60a25b48ccfef04ad47dea"),
@@ -77,6 +105,10 @@ DISPATCH_UNITS = (
     "physics/world_step.h",
     "physics/vehicle_step.c",
     "math/td_frame_tree.h",
+    "math/scene_vectors.h",
+    "physics/contact_vectors.h",
+    "physics/sweep_sort.h",
+    "graphics/quad_packets.h",
 )
 
 AUDITED = {
@@ -588,6 +620,10 @@ def dispatch_kernels(includes, fixtures, originals):
     for va in DISPATCH:
         fixtures.append(f'static void oracle_{va}(void);\n')
     for va, body in originals.items():
+        if va in ("00243450", "002434C0"):
+            # The synthetic endpoint sort cases all supply this comparator.
+            body = re.sub(r"RECOMP_ICALL_SAFE_AT\(_icall_target, _icall_esp, 0x[0-9A-F]+u\)",
+                          "oracle_00110AD0()", body)
         for child in DISPATCH:
             body = body.replace(f'RECOMP_ABI_CALL(0x{child}u, sub_{child})', f'oracle_{child}()')
         fixtures.append('static __attribute__((noinline,optimize("O1"))) void oracle_' +
@@ -598,28 +634,10 @@ def dispatch_kernels(includes, fixtures, originals):
     fixtures.append('    default: return false;\n    }\n}\n')
 
 
-def contact_sort(unit):
-    # Only specialize the audited comparator target in these two sort loops.
-    # Preserve both the synthetic return address and arbitrary user comparators.
-    for va, count, digest in (
-        ("00243450", 1, "c7ad84debc955600ea1824cf88ab4b26efa763734b40e77a5a04975e55ed3476"),
-        ("002434C0", 8, "60895ca2edcfa9257516bfd691e4f14b719abb092f40ac21afca90ba4f3427a2"),
-    ):
-        sig = f"void sub_{va}(void)\n{{\n"
-        body = unit.split(sig)[1].split("\n}", 1)[0] + "\n"
-        call = "RECOMP_ICALL_SAFE_AT(_icall_target,"
-        if hashlib.sha256(body.encode()).hexdigest() != digest or body.count(call) != count:
-            raise ValueError(f"Changed sort ABI {va}")
-        direct = "if (_icall_target == 0x110AD0u) sub_00110AD0(); else "
-        unit = unit.replace(sig + body, sig + body.replace(call, direct + call))
-    return unit
-
-
 def main(src, out):
     if out.resolve().is_relative_to(Path(__file__).resolve().parents[1]) or out.resolve() == src.resolve():
         raise ValueError("Use a private build directory outside the repository and input tree")
     out.mkdir(parents=True, exist_ok=True)
-    emit(out / "recomp_0027.c", contact_sort((src / "recomp_0027.c").read_text(encoding="utf-8")))
     emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
     draws = (src / "recomp_0094.c").read_text(encoding="utf-8")
     emit(out / "recomp_0094.c", nonindexed(indexed(draws)))
@@ -636,7 +654,7 @@ def main(src, out):
     project = (Path(__file__).resolve().parents[1] / "CMakeLists.txt").read_text(encoding="utf-8")
     selected = re.search(r"foreach\(chunk\s+([0-9\s]+)\)", project)
     expected_chunks = sorted(set(CHUNKS.values()))
-    linked = sorted(expected_chunks + [12, 27, 94])  # radio and draw patches above
+    linked = sorted(expected_chunks + [12, 94])  # radio and draw patches above
     if not selected or sorted(map(int, selected.group(1).split())) != linked:
         raise ValueError(f"Update CMake HLE chunk selection to {linked}")
     for chunk in expected_chunks:

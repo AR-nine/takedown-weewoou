@@ -117,3 +117,7 @@ wiiu_cache/
 !/src/native/traffic/traffic_ps.c
 !/src/native/traffic/rival_ai.c
 !/src/td_takeover.h
+!/src/native/math/scene_vectors.h
+!/src/native/physics/contact_vectors.h
+!/src/native/physics/sweep_sort.h
+!/src/native/graphics/quad_packets.h

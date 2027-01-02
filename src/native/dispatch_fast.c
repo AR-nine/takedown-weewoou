@@ -10,3 +10,4 @@
 #define TD_NATIVE_CALL(id) td_ctx_##id(_xr_cpu)
 #endif
 static void td_ctx_00110AF0(CPUContext *);
+static void td_ctx_002434C0(CPUContext *);
