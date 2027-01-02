@@ -358,7 +358,7 @@ def specialize(body, audit=False, reference=False, traffic=False):
     def edge(m):
         call = m[0]
         if not reference and material and call == "RECOMP_ABI_CALL(0x001D7D10u, sub_001D7D10);":
-            call = "td_renderer_mesh();"
+            call = "td_vehicle_mesh(_xr_cpu);"
         if not audit and wheel and call == "RECOMP_ABI_CALL(0x00031AB0u, sub_00031AB0);":
             call = "TD_MATH_CHILD(00031AB0);"
         if not audit and "loc_00034130:" in body:
@@ -643,7 +643,7 @@ def main(src, out):
     emit(out / "recomp_0012.c", radio((src / "recomp_0012.c").read_text(encoding="utf-8")))
     draws = (src / "recomp_0094.c").read_text(encoding="utf-8")
     emit(out / "recomp_0094.c", nonindexed(indexed(draws)))
-    includes = ['#include "recomp_funcs.h"\nextern void td_renderer_mesh(void);\n']
+    includes = ['#include "recomp_funcs.h"\nextern void td_renderer_mesh(void); extern void td_vehicle_mesh(CPUContext *);\n']
     checks = []
     # Generate independent reference functions only in the private tree.
     # The test binary never links the game or calls into its main loop.

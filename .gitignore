@@ -129,3 +129,4 @@ wiiu_cache/
 !/tools/prune_build.py
 !/src/native/graphics/material_cache.c
 !/src/native/graphics/world_renderer.c
+!/src/native/graphics/vehicle_renderer.c
