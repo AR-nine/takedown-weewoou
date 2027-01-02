@@ -65,8 +65,11 @@ def check(path, mode, dual=False, resume=False):
             if start is not None:
                 if event == "gx2_aperture" and v["lines"] == "448" and int(v["centered"]) > 0:
                     seen.add("aperture")
-                if event == "gx2_rear" and int(v["heading"], 16) and int(v["faces"]) in (1, 2):
-                    seen.add("rear")
+                if event == "gx2_rear":
+                    require(v.get("target") == "854x480" and v.get("errors") == "0",
+                            f"missing independent DRC pass at {number}")
+                    if int(v["heading"], 16) and int(v["world"]) >= 2 and int(v["objects"]) and int(v["paint"]):
+                        seen.add("rear")
                 if event == "td_radio_resume" and paused and v.get("camera_exit") == "1":
                     exited = v["held"] == "0" and v["player"] in ("1", "2")
                     resume_cursor = None
