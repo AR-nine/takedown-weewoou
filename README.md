@@ -1,5 +1,7 @@
 # Takedown WeeWooU
 
+The separate [Takedown Native prototype](engine_native/README.md) runs its own Wii U racing simulation with two GX2 views. Its simplified circuit, controls, packages and measurements are documented separately. The instructions below cover the reference port.
+
 Experimental, unofficial Wii U port launcher for Burnout 3: Takedown. This repository contains build glue and game-specific native hooks only. It links the external [xboxrecomp-wiiu](https://github.com/AR-nine/xboxrecomp-wiiu) runtime (tested in Cemu with 22f3bb3). No disc, game executable, generated game code, keys or runtime sources are distributed here. Keep all generated sources, binaries, logs and analysis files private. The Git ignore list allows only reviewed paths.
 
 ## Native renderer and two-screen validation

@@ -140,3 +140,12 @@ wiiu_cache/
 /regression-*/
 /iteration-*.log
 !/tools/check_packages.py
+
+!/engine_native/
+!/engine_native/**/
+!/engine_native/**/*.c
+!/engine_native/**/*.h
+!/engine_native/Makefile
+!/engine_native/*.cmd
+!/engine_native/*.md
+!/engine_native/tools/check_run.py
