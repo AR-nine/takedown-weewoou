@@ -36,10 +36,13 @@ TD_NATIVE_ENTRY(00114E60){
                     xmm0=td_dot_product_lanes(dist,dist);
                     xmm1=XMM_SHUFFLE(xmm0,xmm0,0x39);
                     xmm3=XMM_SHUFFLE(xmm1,xmm1,0x39);
-                    xmm0.f[0]=(xmm0.f[0]+xmm1.f[0])+xmm3.f[0];
+                    /* Keep the ordered binary32 sum live across the guest
+                     * spill. The probe frame belongs to ordinary stack RAM. */
+                    float square=(xmm0.f[0]+xmm0.f[1])+xmm0.f[2];
+                    xmm0.f[0]=square;
                     edx=esp+28;
-                    MEM_WRITEF(edx,xmm0.f[0]);
-                    if(xmm2.f[0]>MEM_READF(edx)){
+                    MEM_WRITEF(edx,square);
+                    if(xmm2.f[0]>(edx>=4096&&edx<=XR_KERNEL_DATA_BASE-4?square:MEM_READF(edx))){
                         SET_LO8(edx,MEM_READ8(eax));
                         if(LO8(edx)<16){
                             edx=LO8(edx)+edi;
